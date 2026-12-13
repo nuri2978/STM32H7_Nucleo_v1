@@ -21,20 +21,25 @@ Proje **STM32CubeMX** ile yapılandırılır (`STM32H7_Nucleo_v1.ioc`) ve **STM3
 
 ## 2. Kurulum ve derleme
 
-Depoda yalnızca **yapılandırma (.ioc) ve uygulama kodu** bulunur. HAL sürücüleri, FreeRTOS ve LwIP kaynaklarını CubeMX üretir.
+Depoda **STM32CubeIDE proje dosyaları** (`.project`, `.cproject`), **CubeMX yapılandırması** (`.ioc`) ve **uygulama kodu** bulunur. HAL sürücüleri (`Drivers/`), FreeRTOS ve LwIP kaynakları (`Middlewares/`, `LWIP/App`) ve startup dosyası (`Core/Startup`) ilk açılışta CubeIDE içinden **bir kez üretilir**.
 
-1. **Kodu üretin**
-   - STM32CubeMX'te **File → Load Project** ile `STM32H7_Nucleo_v1.ioc` dosyasını açın.
-   - Firmware paketini güncellemek/taşımak isteyip istemediğiniz sorulursa **Migrate** deyin.
+1. **Projeyi CubeIDE'ye alın**
+   - STM32CubeIDE → **File → Import → General → Existing Projects into Workspace** → *Next*.
+   - *Select root directory* olarak bu klasörü seçin; `STM32H7_Nucleo_v1` projesi listelenir.
+   - **"Copy projects into workspace" seçeneğini KAPALI bırakın** → *Finish*.
+2. **Kodu üretin** (yalnızca ilk seferde ve `.ioc` değiştiğinde)
+   - Project Explorer'da `STM32H7_Nucleo_v1.ioc` dosyasına çift tıklayın; CubeIDE içindeki CubeMX açılır.
+   - Firmware paketi sorulursa indirin / **Migrate** deyin.
    - Aşağıdaki "Üretim sonrası kontrol listesi"ni gözden geçirin.
-   - **GENERATE CODE**'a basın. *Project Manager → Toolchain/IDE* zaten **STM32CubeIDE** ve "Generate Under Root" açık olarak ayarlı.
-2. **CubeIDE'ye alın**
-   - STM32CubeIDE → **File → Import → General → Existing Projects into Workspace**.
-   - *Select root directory* olarak bu klasörü seçin. **"Copy projects into workspace" seçeneğini KAPALI bırakın.**
-3. **Derleyin**: proje üzerinde sağ tık → **Build Project** (Ctrl+B).
-4. **Yükleyin**: **Run → Debug As → STM32 C/C++ Application** (ST-LINK üzerinden).
+   - **Project → Generate Code** (Alt+K) veya kaydedip (Ctrl+S) "Generate code?" sorusuna **Yes** deyin.
+3. **Derleyin**: proje üzerinde sağ tık → **Build Project** (Ctrl+B). Debug ve Release yapılandırmaları hazırdır.
+4. **Yükleyin**: **Run → Debug As → STM32 C/C++ Application** (ST-LINK). İlk seferde açılan debug ayar penceresinde varsayılanlarla *OK* deyin.
 
-> İleride `.ioc` dosyasında değişiklik yaparsanız CubeIDE içinde `.ioc`'ye çift tıklayıp **Generate Code** demeniz yeterli. `USER CODE BEGIN/END` arasındaki kodlar ve `Core/Src`'deki uygulama dosyaları korunur.
+> 2. adımdan önce derleme yapmayın: `Drivers/` ve `Middlewares/` henüz olmadığından derleme başarısız olur.
+>
+> Kod üretimi `USER CODE BEGIN/END` arasındaki kodları, `Core/Src` altındaki uygulama dosyalarını ve mevcut linker script'i korur. CubeMX bu sırada `.cproject` içindeki include yollarını da kendi sürümüne göre günceller.
+>
+> Alternatif: Bağımsız STM32CubeMX ile `.ioc`'yi açıp **GENERATE CODE** dedikten sonra 1. ve 3. adımları uygulayabilirsiniz.
 
 ## 3. Kullanım
 
@@ -86,6 +91,7 @@ Depoda yalnızca **yapılandırma (.ioc) ve uygulama kodu** bulunur. HAL sürüc
 
 | Dosya | İçerik |
 |---|---|
+| `.project`, `.cproject` | STM32CubeIDE proje dosyaları (Debug/Release, STM32H723ZGTx, FPU fpv5-d16 hard) |
 | `STM32H7_Nucleo_v1.ioc` | CubeMX yapılandırması (pinler, saat, ETH, FreeRTOS, LwIP, USART3) |
 | `STM32H723ZGTX_FLASH.ld` | Linker script; Ethernet DMA bölümleri (`.lwip_sec`) eklenmiş |
 | `Core/Src/app_main.c` | Uygulama başlangıcı, UART log, Heartbeat ve LoadGen task'ları |
@@ -139,6 +145,7 @@ H7'de Ethernet DMA ile CPU önbelleğinin tutarlı kalması için LwIP heap'inin
 | Ping yok, LD3 hızlı yanıp sönüyor | Ethernet link yok: kablo/switch, Platform Settings'te PHY = LAN8742 |
 | Link var ama ping yok | IP/subnet uyumsuz; bilgisayarın IP'sini 192.168.1.x yapın |
 | Açılışta HardFault | `lwipopts.h` USER CODE 1 bölümü kayıp (`LWIP_RAM_HEAP_POINTER`) veya linker'da `.lwip_sec` yok |
+| Derleme: `stm32h7xx_hal.h` / `FreeRTOS.h` bulunamadı | Kod henüz üretilmedi: `.ioc`'yi açıp **Generate Code** yapın |
 | Derleme: `huart3` tanımsız | USART3 *Asynchronous* modda etkin değil |
 | Tüm task'ların CPU'su %0 | FreeRTOS'ta `GENERATE_RUN_TIME_STATS` / `USE_TRACE_FACILITY` kapalı |
 | `defaultTask`/`HttpServer` stack'i kırmızı | Task stack'ini artırın (`freertos.c` / `http_server.c`) |
