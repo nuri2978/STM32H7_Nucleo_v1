@@ -10,6 +10,8 @@
 #ifndef TASK_MONITOR_H
 #define TASK_MONITOR_H
 
+#include "codegen_check.h"
+
 #include <stdint.h>
 #include "FreeRTOS.h"
 #include "task.h"

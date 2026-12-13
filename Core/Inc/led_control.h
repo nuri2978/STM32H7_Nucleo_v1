@@ -5,6 +5,8 @@
 #ifndef LED_CONTROL_H
 #define LED_CONTROL_H
 
+#include "codegen_check.h"
+
 #include <stdbool.h>
 
 #ifdef __cplusplus

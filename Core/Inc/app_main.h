@@ -6,6 +6,8 @@
 #ifndef APP_MAIN_H
 #define APP_MAIN_H
 
+#include "codegen_check.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus

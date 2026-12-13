@@ -11,6 +11,8 @@
 #ifndef HTTP_SERVER_H
 #define HTTP_SERVER_H
 
+#include "codegen_check.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
