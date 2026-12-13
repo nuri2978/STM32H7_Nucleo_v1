@@ -14,32 +14,32 @@ Proje **STM32CubeMX** ile yapılandırılır (`STM32H7_Nucleo_v1.ioc`) ve **STM3
 
 | Araç | Sürüm |
 |---|---|
-| STM32CubeMX | 6.10 veya üstü (ya da CubeIDE'nin içindeki CubeMX) |
-| STM32Cube FW_H7 paketi | 1.11.x veya üstü (CubeMX ilk açılışta indirmeyi önerir) |
 | STM32CubeIDE | 1.14 veya üstü |
 | Donanım | NUCLEO-H723ZG, Ethernet kablosu, USB (ST-LINK) kablosu |
 
+STM32CubeMX veya firmware paketi indirmeniz **gerekmez**: tüm kütüphaneler depoda hazırdır.
+
 ## 2. Kurulum ve derleme
 
-Depoda **STM32CubeIDE proje dosyaları** (`.project`, `.cproject`), **CubeMX yapılandırması** (`.ioc`) ve **uygulama kodu** bulunur. HAL sürücüleri (`Drivers/`), FreeRTOS ve LwIP kaynakları (`Middlewares/`, `LWIP/App`) ve startup dosyası (`Core/Startup`) ilk açılışta CubeIDE içinden **bir kez üretilir**.
+Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içindedir:
+
+| Klasör | İçerik (STM32Cube FW_H7 V1.11.2) |
+|---|---|
+| `Drivers/STM32H7xx_HAL_Driver` | HAL sürücüleri (yalnızca kullanılan modüller) |
+| `Drivers/CMSIS` | CMSIS çekirdek ve STM32H723 cihaz başlıkları |
+| `Drivers/BSP/Components/lan8742` | Ethernet PHY sürücüsü |
+| `Middlewares/Third_Party/FreeRTOS` | FreeRTOS 10.3.1 + CMSIS-RTOS V2, `heap_4`, `ARM_CM4F` portu |
+| `Middlewares/Third_Party/LwIP` | LwIP 2.1.2 |
+| `LWIP/App`, `LWIP/Target` | `lwip.c`, `ethernetif.c`, `lwipopts.h` |
+| `Core/Startup`, `Core/Src`, `Core/Inc` | Startup, `main.c`, kesmeler, MSP, `FreeRTOSConfig.h`, `stm32h7xx_hal_conf.h` ve uygulama kodu |
 
 1. **Projeyi CubeIDE'ye alın**
    - STM32CubeIDE → **File → Import → General → Existing Projects into Workspace** → *Next*.
-   - *Select root directory* olarak bu klasörü seçin; `STM32H7_Nucleo_v1` projesi listelenir.
-   - **"Copy projects into workspace" seçeneğini KAPALI bırakın** → *Finish*.
-2. **Kodu üretin** (yalnızca ilk seferde ve `.ioc` değiştiğinde)
-   - Project Explorer'da `STM32H7_Nucleo_v1.ioc` dosyasına çift tıklayın; CubeIDE içindeki CubeMX açılır.
-   - Firmware paketi sorulursa indirin / **Migrate** deyin.
-   - Aşağıdaki "Üretim sonrası kontrol listesi"ni gözden geçirin.
-   - **Project → Generate Code** (Alt+K) veya kaydedip (Ctrl+S) "Generate code?" sorusuna **Yes** deyin.
-3. **Derleyin**: proje üzerinde sağ tık → **Build Project** (Ctrl+B). Debug ve Release yapılandırmaları hazırdır.
-4. **Yükleyin**: **Run → Debug As → STM32 C/C++ Application** (ST-LINK). İlk seferde açılan debug ayar penceresinde varsayılanlarla *OK* deyin.
+   - *Select root directory* olarak bu klasörü seçin; `STM32H7_Nucleo_v1` projesi listelenir → *Finish*.
+2. **Derleyin**: proje üzerinde sağ tık → **Build Project** (Ctrl+B / çekiç simgesi). Debug ve Release yapılandırmaları hazırdır.
+3. **Yükleyin**: **Run → Debug As → STM32 C/C++ Application** (ST-LINK). İlk seferde açılan debug ayar penceresinde varsayılanlarla *OK* deyin.
 
-> 2. adımdan önce derleme yapmayın: `Drivers/` ve `Middlewares/` henüz olmadığından derleme başarısız olur.
->
-> Kod üretimi `USER CODE BEGIN/END` arasındaki kodları, `Core/Src` altındaki uygulama dosyalarını ve mevcut linker script'i korur. CubeMX bu sırada `.cproject` içindeki include yollarını da kendi sürümüne göre günceller.
->
-> Alternatif: Bağımsız STM32CubeMX ile `.ioc`'yi açıp **GENERATE CODE** dedikten sonra 1. ve 3. adımları uygulayabilirsiniz.
+> Kod üretmeniz gerekmez. `.ioc` dosyası, ayarları ileride CubeMX ile değiştirmek isterseniz diye depodadır (bkz. bölüm 6).
 
 ## 3. Kullanım
 
@@ -103,6 +103,8 @@ Depoda **STM32CubeIDE proje dosyaları** (`.project`, `.cproject`), **CubeMX yap
 | `tools/html2c.py` | `web/index.html` → `Core/Src/web_page.c` dönüştürücü |
 | `Core/Src/freertos.c` | CubeMX dosyası; `USER CODE` bölümlerinde uygulama çağrıları var |
 | `LWIP/Target/lwipopts.h` | CubeMX dosyası; `USER CODE 1` bölümünde H723'e özel LwIP ayarları var |
+| `LWIP/Target/ethernetif.c` | ETH sürücüsü ↔ LwIP bağlantısı, LAN8742 link takibi (`EthIf`, `EthLink` task'ları) |
+| `Core/Src/main.c` | Saat (400 MHz), MPU, GPIO, USART3 başlatma (CubeMX biçiminde) |
 
 **Web sayfasını değiştirmek için:** `web/index.html`'i düzenleyin, `python3 tools/html2c.py` komutunu çalıştırın ve projeyi yeniden derleyin.
 
@@ -123,9 +125,9 @@ Depoda **STM32CubeIDE proje dosyaları** (`.project`, `.cproject`), **CubeMX yap
 
 H7'de Ethernet DMA ile CPU önbelleğinin tutarlı kalması için LwIP heap'inin non-cacheable bir bölgede olması gerekir. H723'te D2 SRAM yalnızca 32 KB'tır ve DMA descriptor'ları ile RX havuzu bunun ~19 KB'ını zaten kullanır. Basit ve güvenilir olması için D-Cache kapalı tutuldu; bu uygulama için performans fazlasıyla yeterli. D-Cache'i açmak isterseniz LwIP heap'ini MPU ile non-cacheable yapılmış bir bölgeye (ör. RAM_D1'in bir kısmı) taşımanız gerekir.
 
-## 6. Üretim sonrası kontrol listesi
+## 6. CubeMX ile değişiklik yaparsanız
 
-`.ioc` elle hazırlandı. Farklı CubeMX sürümlerinde bazı ayarlar varsayılana dönebilir. **İlk Generate'ten önce/sonra** şunları kontrol edin:
+Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `.ioc` üzerinden değiştirip **Generate Code** yaparsanız CubeMX, depodaki dosyaları kendi sürümüne göre yeniden üretir (`USER CODE BEGIN/END` arasındaki kodlar korunur). Generate'ten önce/sonra şunları kontrol edin:
 
 1. **Clock Configuration** sekmesinde kırmızı hata olmamalı. Varsa: *RCC → Parameter Settings → Power Regulator Voltage Scale* = **Scale 1** (400 MHz için) veya **Scale 0** (550 MHz için). İsterseniz *Resolve Clock Issues*'a basın.
 2. **Middleware → LWIP → Platform Settings**: *Driver_PHY* = **LAN8742**.
@@ -145,7 +147,7 @@ H7'de Ethernet DMA ile CPU önbelleğinin tutarlı kalması için LwIP heap'inin
 | Ping yok, LD3 hızlı yanıp sönüyor | Ethernet link yok: kablo/switch, Platform Settings'te PHY = LAN8742 |
 | Link var ama ping yok | IP/subnet uyumsuz; bilgisayarın IP'sini 192.168.1.x yapın |
 | Açılışta HardFault | `lwipopts.h` USER CODE 1 bölümü kayıp (`LWIP_RAM_HEAP_POINTER`) veya linker'da `.lwip_sec` yok |
-| Derleme: `stm32h7xx_hal.h` / `FreeRTOS.h` bulunamadı | Kod henüz üretilmedi: `.ioc`'yi açıp **Generate Code** yapın |
+| Derleme: `stm32h7xx_hal.h` / `FreeRTOS.h` bulunamadı | `Drivers/` veya `Middlewares/` eksik: depoyu yeniden indirin (ZIP yerine `git clone` önerilir) |
 | Derleme: `huart3` tanımsız | USART3 *Asynchronous* modda etkin değil |
 | Tüm task'ların CPU'su %0 | FreeRTOS'ta `GENERATE_RUN_TIME_STATS` / `USE_TRACE_FACILITY` kapalı |
 | `defaultTask`/`HttpServer` stack'i kırmızı | Task stack'ini artırın (`freertos.c` / `http_server.c`) |
