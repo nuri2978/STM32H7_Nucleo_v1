@@ -19,6 +19,11 @@
 #include "semphr.h"
 #include "cmsis_os.h"
 
+/* FreeRTOS 10.3.x bu makroyu yalnızca tasks.c içinde tanımlar */
+#ifndef configIDLE_TASK_NAME
+#define configIDLE_TASK_NAME "IDLE"
+#endif
+
 #if (configUSE_TRACE_FACILITY != 1) || (configGENERATE_RUN_TIME_STATS != 1)
 #error "CubeMX FREERTOS ayarlarinda USE_TRACE_FACILITY ve GENERATE_RUN_TIME_STATS etkin olmali"
 #endif
