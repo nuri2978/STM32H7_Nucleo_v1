@@ -133,6 +133,11 @@
 #undef  LWIP_SO_RCVTIMEO
 #define LWIP_SO_RCVTIMEO        1
 
+/* 3) tcpip_thread stack'i: CubeMX varsayılanı 1024 byte; Debug (-O0)
+ *    derlemesinde TCP işleme için dar kalabilir. */
+#undef  TCPIP_THREAD_STACKSIZE
+#define TCPIP_THREAD_STACKSIZE  2048
+
 /* USER CODE END 1 */
 
 #ifdef __cplusplus
