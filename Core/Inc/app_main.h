@@ -6,6 +6,12 @@
 #ifndef APP_MAIN_H
 #define APP_MAIN_H
 
+/* 1: web sunucusu (HTTP, port 80), task monitörü ve LoadGen çalışır.
+ * 0: yalnızca LwIP + ping (ICMP) + durum LED'i. */
+#ifndef APP_ENABLE_WEB
+#define APP_ENABLE_WEB 0
+#endif
+
 #include "codegen_check.h"
 
 #include <stdint.h>

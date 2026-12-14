@@ -166,6 +166,7 @@ static void HeartbeatTask(void *argument)
 
 /* Her 100 ms'lik pencerenin %X'i kadar meşgul döngü, kalanında uyku.
  * Düşük öncelikli olduğundan yalnızca IDLE'dan zaman çalar. */
+#if APP_ENABLE_WEB
 static void LoadGenTask(void *argument)
 {
   (void)argument;
@@ -184,6 +185,7 @@ static void LoadGenTask(void *argument)
     vTaskDelay(pdMS_TO_TICKS(LOADGEN_WINDOW_MS - (pct * LOADGEN_WINDOW_MS / 100U)) + 1U);
   }
 }
+#endif /* APP_ENABLE_WEB */
 
 /* ------------------------------------------------------------------------- */
 
@@ -211,8 +213,10 @@ void App_Start(void)
 {
   BaseType_t ok;
 
+#if APP_ENABLE_WEB
   Monitor_Start();
   HttpServer_Start();
+#endif
 
   /* En yüksek öncelik: başka bir task işlemciyi kilitlese bile LED durum
    * göstermeye devam etsin. Çoğu zaman uyuduğu için diğerlerini etkilemez. */
@@ -220,9 +224,11 @@ void App_Start(void)
                    (UBaseType_t)osPriorityRealtime1, NULL);
   configASSERT(ok == pdPASS);
 
+#if APP_ENABLE_WEB
   ok = xTaskCreate(LoadGenTask, "LoadGen", 256, NULL,
                    (UBaseType_t)osPriorityLow, NULL);
   configASSERT(ok == pdPASS);
+#endif
   (void)ok;
 
   log_ip();

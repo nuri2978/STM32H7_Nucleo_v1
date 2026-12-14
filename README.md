@@ -1,5 +1,7 @@
 # STM32H723VG · FreeRTOS + LwIP Web Paneli (DP83848)
 
+> **Şu an yalnızca ping modu:** `Core/Inc/app_main.h` içinde `APP_ENABLE_WEB` = **0**. Web sunucusu, task monitörü ve LoadGen çalışmaz; sadece LwIP (ping/ICMP, ARP) ve durum LED'i aktiftir. Web panelini geri açmak için değeri **1** yapıp yeniden derleyin.
+
 STM32H723VGT6 (LQFP100) tabanlı özel kart için, DP83848 Ethernet PHY üzerinden çalışan bir web arayüzü:
 
 - **Gerçek zamanlı FreeRTOS task izleme**: her task'ın durumu (Running / Ready / Blocked / Suspended), önceliği, **anlık CPU yüzdesi**, boş stack miktarı ve toplam çalışma süresi. Ayrıca toplam CPU yükü, boş heap ve çalışma süresi. Sayfa her 1 sn'de güncellenir (250 ms – 2 s arası seçilebilir).
