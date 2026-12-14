@@ -1396,6 +1396,10 @@ static void Eth_LinkLoop(struct netif *netif)
 void Eth_DiagSnapshot(void)
 {
   uint32_t txo = 0U, rxo = 0U;
+  if ((heth.Instance == NULL) || (g_eth_diag.mac_init_ok == 0U))
+  {
+    return;   /* ETH henüz kurulmadı: register'lara dokunma */
+  }
   for (uint32_t i = 0U; i < ETH_TX_DESC_CNT; i++)
   {
     if ((DMATxDscrTab[i].DESC3 & ETH_DMATXNDESCRF_OWN) != 0U) txo |= (1UL << i);
