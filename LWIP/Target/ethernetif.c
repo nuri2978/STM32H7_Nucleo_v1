@@ -623,7 +623,9 @@ void ethernetif_input(void* argument)
           {
             g_ping_last_tick = xTaskGetTickCount();
             g_ping_count++;
+#if PING_OUT_ENABLE
             PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
+#endif
           }
           if (netif->input( p, netif) != ERR_OK )
           {

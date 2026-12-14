@@ -28,6 +28,8 @@ main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .led .info{flex:1}
 .led .info b{display:block}
 .led .info span{font-size:12px;color:var(--mut)}
+.chk{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.chk input{width:20px;height:20px;cursor:pointer}
 button{background:var(--acc);color:#0f172a;border:0;border-radius:6px;padding:8px 16px;font-weight:700;cursor:pointer;min-width:76px}
 button:disabled{opacity:.5;cursor:default}
 .scroll{overflow-x:auto}
@@ -50,7 +52,7 @@ select{background:var(--card);color:var(--txt);border:1px solid var(--line);bord
 </head>
 <body>
 <header>
-  <h1>STM32H723 <h1>STM32H723 Nucleo &middot; FreeRTOS Web Panel</h1>middot; FreeRTOS Web Panel</h1>
+  <h1>STM32H723 &middot; FreeRTOS Web Panel</h1>
   <div><span id="conn" class="dot"></span><span id="connTxt">Bağlanıyor…</span></div>
 </header>
 <main>
@@ -73,6 +75,11 @@ select{background:var(--card);color:var(--txt);border:1px solid var(--line);bord
         <div class="bulb"></div>
         <div class="info"><b>MCU_LED_1</b><span>PB14 &middot; <em class="st">-</em></span></div>
         <button onclick="led(1)">-</button>
+      </div>
+      <div class="led yellow" id="led2">
+        <div class="bulb"></div>
+        <div class="info"><b>PE4</b><span>PING_OUT &middot; <em class="st">-</em></span></div>
+        <label class="chk"><input type="checkbox" id="pe4" onchange="setLed(2, this.checked)"> Açık</label>
       </div>
     </div>
   </section>
@@ -137,6 +144,7 @@ function renderLeds(l){
     e.classList.toggle('on', on);
     const st = e.querySelector('.st'); if (st) st.textContent = on ? 'Açık' : 'Kapalı';
     const b = e.querySelector('button'); if (b) b.textContent = on ? 'Kapat' : 'Aç';
+    const c = e.querySelector('input[type=checkbox]'); if (c && !ledBusy) c.checked = on;
   }
 }
 
@@ -178,6 +186,21 @@ async function poll(){
     setConn(false);
   }
   timer = setTimeout(poll, +$('rate').value);
+}
+
+async function setLed(id, on){
+  if (ledBusy) return;
+  ledBusy = true;
+  try {
+    const r = await fetch('/api/led?id=' + id + '&state=' + (on ? 'on' : 'off'), {method: 'POST'});
+    const d = await r.json();
+    ledBusy = false;
+    if (d.leds) renderLeds(d.leds);
+  } catch (e) {
+    setConn(false);
+  } finally {
+    ledBusy = false;
+  }
 }
 
 async function led(id){

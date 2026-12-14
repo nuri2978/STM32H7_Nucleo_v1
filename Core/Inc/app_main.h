@@ -15,12 +15,18 @@
 
 /* Ping (ICMP echo request) gelince PE4 (PING_OUT) HIGH olur.
  * Son ping'den bu kadar ms sonra tekrar LOW olur; 0: bir kez HIGH olur ve öyle kalır. */
+/* 1: PE4 ping gelince HIGH olur. 0: PE4 yalnızca web'deki checkbox ile sürülür
+ * (webserver dalında 0: iki kaynak aynı pini sürmesin). */
+#ifndef PING_OUT_ENABLE
+#define PING_OUT_ENABLE 0
+#endif
+
 #ifndef PING_OUT_HOLD_MS
 #define PING_OUT_HOLD_MS 1000U
 #endif
 
 #ifndef APP_ENABLE_WEB
-#define APP_ENABLE_WEB 0
+#define APP_ENABLE_WEB 1
 #endif
 
 #include "codegen_check.h"

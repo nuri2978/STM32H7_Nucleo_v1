@@ -150,7 +150,7 @@ static void send_error(struct netconn *conn, const char *status, const char *msg
 
 static void json_leds(jbuf_t *jb)
 {
-  jb_printf(jb, "\"leds\":[%d]", Led_Get(LED_USER) ? 1 : 0);
+  jb_printf(jb, "\"leds\":[%d,%d]", Led_Get(LED_USER) ? 1 : 0, Led_Get(LED_PE4) ? 1 : 0);
 }
 
 static void build_status_json(jbuf_t *jb)
@@ -213,13 +213,17 @@ static void handle_led(struct netconn *conn, const char *query)
   int id = atoi(id_s);
   led_id_t led;
   if (id == 1)      led = LED_USER;
+  else if (id == 2) led = LED_PE4;
   else
   {
-    send_error(conn, "400 Bad Request", "Sadece MCU_LED_1 (id=1) kontrol edilebilir");
+    send_error(conn, "400 Bad Request", "id: 1 = MCU_LED_1 (PB14), 2 = PE4");
     return;
   }
 
-  App_LedWebTakeover();
+  if (led == LED_USER)
+  {
+    App_LedWebTakeover();   /* durum göstergesini web'e bırak */
+  }
   if (strcmp(st_s, "on") == 0 || strcmp(st_s, "1") == 0)        Led_Set(led, true);
   else if (strcmp(st_s, "off") == 0 || strcmp(st_s, "0") == 0)  Led_Set(led, false);
   else if (strcmp(st_s, "toggle") == 0)                         Led_Toggle(led);
@@ -229,7 +233,7 @@ static void handle_led(struct netconn *conn, const char *query)
     return;
   }
 
-  App_Log("[WEB] MCU_LED_1 (id=%d) -> %s\r\n", id, Led_Get(led) ? "ON" : "OFF");
+  App_Log("[WEB] LED id=%d -> %s\r\n", id, Led_Get(led) ? "ON" : "OFF");
 
   jbuf_t jb = { s_json, sizeof(s_json), 0 };
   jb_printf(&jb, "{\"ok\":true,");

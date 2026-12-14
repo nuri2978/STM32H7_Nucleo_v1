@@ -20,6 +20,7 @@ typedef struct
 static const led_hw_t s_leds[LED_COUNT] =
 {
   [LED_USER] = { MCU_LED_1_GPIO_Port, MCU_LED_1_Pin },
+  [LED_PE4]  = { PING_OUT_GPIO_Port,  PING_OUT_Pin  },
 };
 
 void Led_Init(void)
@@ -27,6 +28,7 @@ void Led_Init(void)
   GPIO_InitTypeDef gpio = {0};
 
   __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOE_CLK_ENABLE();
 
   gpio.Mode  = GPIO_MODE_OUTPUT_PP;
   gpio.Pull  = GPIO_NOPULL;

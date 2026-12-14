@@ -1,6 +1,6 @@
 # STM32H723VG · FreeRTOS + LwIP Web Paneli (DP83848)
 
-> **Şu an yalnızca ping modu:** `Core/Inc/app_main.h` içinde `APP_ENABLE_WEB` = **0**. Web sunucusu, task monitörü ve LoadGen çalışmaz; sadece LwIP (ping/ICMP, ARP) ve durum LED'i aktiftir. Web panelini geri açmak için değeri **1** yapıp yeniden derleyin.
+> **Bu dal (`webserver`): web paneli açık.** `Core/Inc/app_main.h` içinde `APP_ENABLE_WEB` = **1**: web sunucusu (port 80, http://169.254.135.170/), task monitörü ve LoadGen çalışır. PE4 web sayfasındaki **checkbox** ile açılıp kapatılır (`PING_OUT_ENABLE` = 0, ping PE4'ü sürmez). Yalnızca ping için `main` dalını kullanın.
 
 STM32H723VGT6 (LQFP100) tabanlı özel kart için, DP83848 Ethernet PHY üzerinden çalışan bir web arayüzü:
 
@@ -61,10 +61,10 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 |---|---|---|
 | GET | `/` | Web arayüzü |
 | GET | `/api/status` | Sistem, LED ve task durumu (JSON) |
-| POST | `/api/led?id=1&state=toggle` | `id`: 1 = MCU_LED_1 · `state`: `on`, `off`, `toggle` |
+| POST | `/api/led?id=1&state=toggle` | `id`: 1 = MCU_LED_1 (PB14), 2 = PE4 · `state`: `on`, `off`, `toggle` |
 | POST | `/api/load?value=30` | LoadGen yükü, %0–90 |
 
-Örnek: `curl -X POST "http://169.254.135.170/api/led?id=1&state=on"`
+Örnek: `curl -X POST "http://169.254.135.170/api/led?id=2&state=on"` (PE4 HIGH)
 
 ## 4. Mimari
 

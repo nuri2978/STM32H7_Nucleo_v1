@@ -160,7 +160,7 @@ static void HeartbeatTask(void *argument)
 
     Eth_DiagSnapshot();
 
-#if PING_OUT_HOLD_MS > 0
+#if PING_OUT_ENABLE && (PING_OUT_HOLD_MS > 0)
     /* Son ping'den PING_OUT_HOLD_MS geçtiyse PE4'ü LOW yap */
     if ((g_ping_count != 0U) &&
         ((xTaskGetTickCount() - g_ping_last_tick) > pdMS_TO_TICKS(PING_OUT_HOLD_MS)))
