@@ -168,7 +168,8 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 
 | MCU_LED_1 | Anlamı |
 |---|---|
-| 2 kısa yanıp sönme + ara | MAC başlatılamadı: PA1'e (ETH_RMII_REF_CLK) 50 MHz saat gelmiyor olabilir |
+| 4 kısa yanıp sönme + ara | MAC başlatılamadı ve PA1'de (ETH_RMII_REF_CLK) hiç saat yok: 50 MHz osilatörden PA1'e giden hat (seri direnç, yol, lehim) |
+| 2 kısa yanıp sönme + ara | MAC başlatılamadı ama PA1'de değişen bir sinyal var: saat frekansı/seviyesi hatalı olabilir |
 | 3 kısa yanıp sönme + ara | DP83848 MDIO üzerinden bulunamadı: MDC (PC1), MDIO (PA2), ETH_NRST (PE1), PHY beslemesi/saati |
 | Hızlı (5 Hz) | PHY var, Ethernet link yok: kablo, switch, RJ45/manyetik |
 | Yavaş (1 Hz) | Link var, sistem çalışıyor: ping atılabilir |

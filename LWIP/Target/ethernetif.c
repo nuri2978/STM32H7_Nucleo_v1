@@ -233,7 +233,28 @@ static void low_level_init(struct netif *netif)
   heth.Init.RxBuffLen = ETH_RX_BUFFER_SIZE;
 
   /* USER CODE BEGIN MACADDRESS */
-
+  {
+    /* PA1 (ETH_RMII_REF_CLK) üzerinde saat var mı? MAC init'ten önce pini giriş
+     * yapıp hızlıca örnekle: 50 MHz varsa seviye sürekli değişir. Sonra
+     * HAL_ETH_MspInit pini tekrar ETH alternatif fonksiyonuna alır. */
+    GPIO_InitTypeDef gi = {0};
+    uint32_t prev, cur, toggles = 0U;
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    gi.Pin = GPIO_PIN_1;
+    gi.Mode = GPIO_MODE_INPUT;
+    gi.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOA, &gi);
+    prev = GPIOA->IDR & GPIO_PIN_1;
+    for (uint32_t i = 0U; i < 20000U; i++)
+    {
+      cur = GPIOA->IDR & GPIO_PIN_1;
+      if (cur != prev) { toggles++; prev = cur; }
+    }
+    g_eth_diag.refclk_toggles = toggles;
+    g_eth_diag.refclk_level = (prev != 0U) ? 1U : 0U;
+    App_Log("[ETH] PA1 REF_CLK testi: %lu degisim (%s)\r\n", (unsigned long)toggles,
+            (toggles > 100U) ? "saat var" : "SAAT YOK");
+  }
   /* USER CODE END MACADDRESS */
 
   hal_eth_init_status = HAL_ETH_Init(&heth);

@@ -98,7 +98,8 @@ void App_LedWebTakeover(void)
 }
 
 /* MCU_LED_1 durum kodları (UART olmadan teşhis için), 100 ms adımlarla:
- *   2 kısa yanıp sönme + ara : MAC başlatılamadı (PA1 REF_CLK 50 MHz yok?)
+ *   2 kısa yanıp sönme + ara : MAC başlatılamadı, PA1'de saat görülüyor
+ *   4 kısa yanıp sönme + ara : MAC başlatılamadı, PA1'de HİÇ saat yok (sabit seviye)
  *   3 kısa yanıp sönme + ara : DP83848 MDIO'dan bulunamadı (MDC/MDIO/ETH_NRST)
  *   hızlı (5 Hz)             : PHY var, Ethernet link yok (kablo/switch)
  *   yavaş (1 Hz)             : link var, sistem çalışıyor (ping atılabilir)
@@ -125,7 +126,8 @@ static void HeartbeatTask(void *argument)
     tick++;
     if (!g_eth_diag.mac_init_ok || !g_eth_diag.phy_found)
     {
-      uint32_t n = !g_eth_diag.mac_init_ok ? 2U : 3U;   /* blink sayısı */
+      uint32_t n = g_eth_diag.mac_init_ok ? 3U :
+                   ((g_eth_diag.refclk_toggles > 100U) ? 2U : 4U);   /* blink sayısı */
       uint32_t ph = tick % 20U;                         /* 2 sn'lik döngü */
       Led_Set(LED_USER, (ph < 2U * n) && ((ph & 1U) == 0U));
     }
