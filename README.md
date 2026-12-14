@@ -33,11 +33,12 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 | `LWIP/App`, `LWIP/Target` | `lwip.c`, `ethernetif.c`, `lwipopts.h` |
 | `Core/Startup`, `Core/Src`, `Core/Inc` | Startup, `main.c`, kesmeler, MSP, `FreeRTOSConfig.h`, `stm32h7xx_hal_conf.h` ve uygulama kodu |
 
-1. **Projeyi CubeIDE'ye alın**
-   - Depoyu indirin (`git clone` veya **Code → Download ZIP**). ZIP indirdiyseniz **önce tamamen dışarı çıkarın**.
-   - STM32CubeIDE'yi açarken **workspace olarak bu proje klasörünü DEĞİL**, boş veya başka bir klasörü seçin (ör. `C:\STM32\workspace`).
-   - **File → Import → General → Existing Projects into Workspace** → *Next*.
-   - *Select root directory* → **Browse** ile `.project` dosyasının bulunduğu klasörü seçin (ZIP'ten çıkan `STM32H7_Nucleo_v1-main` klasörünün içi). *Projects* listesinde `STM32H7_Nucleo_v1` işaretli görünmelidir → *Finish*.
+1. **Projeyi CubeIDE'ye alın** (STM32CubeIDE 2.x ve 1.x)
+   - Depoyu indirin. ZIP indirdiyseniz kısa bir yola **tamamen çıkarın**, ör. `C:\STM32\STM32H7_Nucleo_v1`. Bu klasörün içinde doğrudan `.project`, `Core`, `Drivers` görünmeli (iç içe ikinci bir klasör olmamalı).
+   - CubeIDE workspace'i olarak **başka, boş** bir klasör kullanın (ör. `C:\STM32\workspace`). Gerekirse *File → Switch Workspace → Other…*.
+   - **File → Open Projects from File System…** → *Directory…* ile yukarıdaki klasörü seçin → listede `STM32H7_Nucleo_v1` (*Import as: Eclipse project*) işaretli olsun → *Finish*.
+   - Alternatif: **File → Import → General → Existing Projects into Workspace** → aynı klasör.
+   - CubeIDE 2.x'te CubeMX artık IDE'nin içinde değildir; derlemek için gerekmez. `.ioc`'yi düzenlemek isterseniz ayrı kurulan STM32CubeMX ile açın.
 2. **Derleyin**: proje üzerinde sağ tık → **Build Project** (Ctrl+B / çekiç simgesi). Debug ve Release yapılandırmaları hazırdır.
 3. **Yükleyin**: **Run → Debug As → STM32 C/C++ Application** (ST-LINK). İlk seferde açılan debug ayar penceresinde varsayılanlarla *OK* deyin.
 
