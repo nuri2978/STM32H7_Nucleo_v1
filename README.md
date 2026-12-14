@@ -159,7 +159,7 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 1. **Clock Configuration** sekmesinde kırmızı hata olmamalı. Varsa: *RCC → Parameter Settings → Power Regulator Voltage Scale* = **Scale 1** (400 MHz için) veya **Scale 0** (550 MHz için). İsterseniz *Resolve Clock Issues*'a basın.
 2. **Middleware → LWIP → Platform Settings**: *Driver_PHY* = **DP83848**.
 3. **Middleware → LWIP → General Settings**: `LWIP_DHCP` Disabled ve IP adresi doğru.
-4. **Middleware → FREERTOS → Config parameters**: `TOTAL_HEAP_SIZE = 65536`, `USE_TRACE_FACILITY = Enabled`, `GENERATE_RUN_TIME_STATS = Enabled`.
+4. **Middleware → FREERTOS → Config parameters**: `TOTAL_HEAP_SIZE = 131072`, `USE_TRACE_FACILITY = Enabled`, `GENERATE_RUN_TIME_STATS = Enabled`.
 5. **System Core → NVIC**: *Ethernet global interrupt* etkin, öncelik **5** (≥ `LIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`).
 6. **System Core → SYS**: *Timebase Source* = **TIM6**.
 7. Generate sonrası:
