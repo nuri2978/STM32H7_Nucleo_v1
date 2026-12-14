@@ -24,6 +24,7 @@
 #include "task.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "ethernetif.h"
 /* USER CODE END Includes */
 
 /* External variables --------------------------------------------------------*/
@@ -351,6 +352,17 @@ void ETH_IRQHandler(void)
   /* USER CODE END ETH_IRQn 0 */
   HAL_ETH_IRQHandler(&heth);
   /* USER CODE BEGIN ETH_IRQn 1 */
+  /* HAL, MAC RX/TX durum hatası (ör. half-duplex'te taşıyıcı kaybı, tek bir
+   * bozuk çerçeve) görünce gState'i ERROR yapar; o andan sonra ne alım ne
+   * gönderim olur ve ping kesilir. DMA ölümcül hatası (FBE) yoksa geri al. */
+  if ((heth.gState == HAL_ETH_STATE_ERROR) &&
+      ((heth.DMAErrorCode & ETH_DMACSR_FBE) == 0U))
+  {
+    g_eth_diag.mac_err_cnt++;
+    g_eth_diag.last_err_code = heth.ErrorCode;
+    heth.gState = HAL_ETH_STATE_STARTED;
+    heth.ErrorCode = HAL_ETH_ERROR_NONE;
+  }
 
   /* USER CODE END ETH_IRQn 1 */
 }

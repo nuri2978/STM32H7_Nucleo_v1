@@ -47,6 +47,8 @@ typedef struct
   uint32_t mac_init_ok;   /* 1: HAL_ETH_Init başarılı (0 ise PA1'e 50 MHz REF_CLK gelmiyor olabilir) */
   uint32_t refclk_toggles;/* PA1 (REF_CLK) giriş olarak okunurken görülen seviye değişimi (0 = saat yok) */
   uint32_t refclk_level;  /* saat yoksa PA1'in sabit seviyesi (0/1) */
+  uint32_t mac_err_cnt;   /* HAL'in ETH'yi ERROR durumuna aldığı ve kurtarılan olay sayısı */
+  uint32_t last_err_code; /* son heth.ErrorCode (2=MAC, 4=DMA, 8=BUSY) */
   uint32_t phy_found;     /* 1: DP83848 MDIO üzerinden bulundu */
   uint32_t phy_addr;      /* bulunan PHY adresi */
   uint32_t link_up;       /* 1: PHY link var ve MAC başlatıldı */

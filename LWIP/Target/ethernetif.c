@@ -374,6 +374,12 @@ static void low_level_init(struct netif *netif)
       bcr |= DP83848_BCR_AUTONEGO_EN | DP83848_BCR_RESTART_AUTONEGO;
       ETH_PHY_IO_WriteReg(DP83848.DevAddr, DP83848_BCR, bcr);
     }
+    /* Tüm hızları/dupleksleri ilan et (DP83848 AN0/AN1 strap'leri yalnızca
+     * half-duplex ilan ediyor olabilir) ve auto-neg'i yeniden başlat.
+     * ANAR 0x04: 100FD|100HD|10FD|10HD + IEEE 802.3 selector = 0x01E1 */
+    ETH_PHY_IO_WriteReg(DP83848.DevAddr, 0x04U, 0x01E1U);
+    ETH_PHY_IO_WriteReg(DP83848.DevAddr, DP83848_BCR,
+                        DP83848_BCR_AUTONEGO_EN | DP83848_BCR_RESTART_AUTONEGO);
     Eth_LogStatus();
   }
 /* USER CODE END PHY_INIT_DIAG */
@@ -418,6 +424,9 @@ static void low_level_init(struct netif *netif)
     HAL_ETH_GetMACConfig(&heth, &MACConf);
     MACConf.DuplexMode = duplex;
     MACConf.Speed = speed;
+    /* RMII'de CRS_DV yalnızca alımı gösterir: half-duplex'te gönderim sırasında
+     * taşıyıcı denetimi "no carrier" hatası üretir ve HAL ETH'yi ERROR'a alır. */
+    MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1: denetimi kapat */
     HAL_ETH_SetMACConfig(&heth, &MACConf);
 
     HAL_ETH_Start_IT(&heth);
@@ -501,6 +510,9 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
 
   do
   {
+    /* ErrorCode birikimlidir: eski bir BUSY biti, gerçek bir hatayı (ör. ETH
+     * durdurulmuşken) "BUSY" sanıp bu döngüde sonsuza kadar beklemeye yol açar. */
+    heth.ErrorCode = HAL_ETH_ERROR_NONE;
     if(HAL_ETH_Transmit_IT(&heth, &TxConfig) == HAL_OK)
     {
       errval = ERR_OK;
@@ -932,6 +944,7 @@ void ethernet_link_thread(void* argument)
       HAL_ETH_GetMACConfig(&heth, &MACConf);
       MACConf.DuplexMode = duplex;
       MACConf.Speed = speed;
+      MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1, bkz. low_level_init */
       HAL_ETH_SetMACConfig(&heth, &MACConf);
       HAL_ETH_Start_IT(&heth);
       g_eth_diag.link_up = 1U;
