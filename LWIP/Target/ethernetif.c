@@ -52,7 +52,7 @@ static int32_t      s_phy_init_status = -1;
 #define ETHIF_TX_TIMEOUT (2000U)
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Stack size of the interface thread */
-#define INTERFACE_THREAD_STACK_SIZE ( 1024 )
+#define INTERFACE_THREAD_STACK_SIZE ( 512 )
 /* USER CODE END OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Network interface name */
 #define IFNAME0 's'
@@ -107,7 +107,7 @@ typedef struct
 } RxBuff_t;
 
 /* Memory Pool Declaration */
-#define ETH_RX_BUFFER_CNT             12U   /* 3 x ETH_RX_DESC_CNT (RX kopyalandığı için bol) */
+#define ETH_RX_BUFFER_CNT             12U
 LWIP_MEMPOOL_DECLARE(RX_POOL, ETH_RX_BUFFER_CNT, sizeof(RxBuff_t), "Zero-copy RX PBUF pool");
 
 /* Variable Definitions */
@@ -613,36 +613,24 @@ void ethernetif_input(void* argument)
   {
     if (osSemaphoreAcquire(RxPktSemaphore, TIME_WAITING_FOR_INPUT) == osOK)
     {
-      while ((p = low_level_input(netif)) != NULL)
+      do
       {
-        /* Paketi lwIP heap'ine kopyala ve DMA tamponunu hemen havuza geri ver.
-         * Zero-copy tamponlar lwIP içinde (TCP kuyrukları, kabul bekleyen
-         * bağlantılar) tutulursa 12'lik RX havuzu tükenir, RX descriptor'ları
-         * doldurulamaz ve kart ACK dahil hiçbir paket alamaz: TCP/web kilitlenir. */
-        struct pbuf *q = pbuf_alloc(PBUF_RAW, p->tot_len, PBUF_RAM);
-        if (q != NULL)
+        p = low_level_input( netif );
+        if (p != NULL)
         {
-          (void)pbuf_copy(q, p);
+          g_eth_diag.rx_pkts++;
+          if (Eth_IsPingRequest(p, netif))
+          {
+            g_ping_last_tick = xTaskGetTickCount();
+            g_ping_count++;
+            PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
+          }
+          if (netif->input( p, netif) != ERR_OK )
+          {
+            pbuf_free(p);
+          }
         }
-        pbuf_free(p);
-        if (q == NULL)
-        {
-          g_eth_diag.rx_drop++;      /* lwIP belleği dolu: paket atıldı, RX devam eder */
-          continue;
-        }
-
-        g_eth_diag.rx_pkts++;
-        if (Eth_IsPingRequest(q, netif))
-        {
-          g_ping_last_tick = xTaskGetTickCount();
-          g_ping_count++;
-          PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
-        }
-        if (netif->input(q, netif) != ERR_OK)
-        {
-          pbuf_free(q);
-        }
-      }
+      } while(p!=NULL);
     }
   }
 }
@@ -1204,15 +1192,6 @@ void Eth_DiagSnapshot(void)
   g_eth_diag.rx_own_mask  = rxo;
   g_eth_diag.rx_build_cnt = heth.RxDescList.RxBuildDescCnt;
   g_eth_diag.rx_alloc_err = RxAllocStatus;
-  g_eth_diag.maccr        = heth.Instance->MACCR;
-  g_eth_diag.macpfr       = heth.Instance->MACPFR;
-  g_eth_diag.macdr        = heth.Instance->MACDR;
-  g_eth_diag.mtlrqdr      = heth.Instance->MTLRQDR;
-  g_eth_diag.mtl_rx_miss  = heth.Instance->MTLRQMPOCR;
-  g_eth_diag.dma_rx_miss  = heth.Instance->DMACMFCR;
-  g_eth_diag.mmc_rx_crc   = heth.Instance->MMCRCRCEPR;
-  g_eth_diag.mmc_rx_align = heth.Instance->MMCRAEPR;
-  g_eth_diag.mmc_rx_ucast = heth.Instance->MMCRUPGR;
 }
 
 void Eth_LogStatus(void)

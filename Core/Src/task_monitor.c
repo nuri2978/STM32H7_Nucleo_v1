@@ -201,7 +201,7 @@ void Monitor_Start(void)
   configASSERT(s_mutex != NULL);
 
   /* Yüksek öncelik: örnekleme periyodu düzenli olsun */
-  BaseType_t ok = xTaskCreate(MonitorTask, "Monitor", 1024, NULL,
+  BaseType_t ok = xTaskCreate(MonitorTask, "Monitor", 512, NULL,
                               (UBaseType_t)osPriorityAboveNormal, NULL);
   configASSERT(ok == pdPASS);
   (void)ok;

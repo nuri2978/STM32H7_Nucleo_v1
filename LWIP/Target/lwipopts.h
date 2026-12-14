@@ -127,7 +127,7 @@
 #endif
 
 #undef  MEM_SIZE
-#define MEM_SIZE                (64 * 1024)   /* RX kopyaları + TCP gönderim tamponları (geniş pay) */
+#define MEM_SIZE                (24 * 1024)
 
 /* 2) netconn_set_recvtimeout() için: takılan istemci sunucuyu kilitlemesin */
 #undef  LWIP_SO_RCVTIMEO
@@ -136,37 +136,7 @@
 /* 3) tcpip_thread stack'i: CubeMX varsayılanı 1024 byte; Debug (-O0)
  *    derlemesinde TCP işleme için dar kalabilir. */
 #undef  TCPIP_THREAD_STACKSIZE
-#define TCPIP_THREAD_STACKSIZE  8192
-
-/* 4) Geniş TCP tamponları ve havuzlar (sınırda değil, rahat payla) */
-#undef  TCP_MSS
-#define TCP_MSS                 1460
-#undef  TCP_SND_BUF
-#define TCP_SND_BUF             (4 * TCP_MSS)
-#undef  TCP_WND
-#define TCP_WND                 (4 * TCP_MSS)
-#undef  TCP_SND_QUEUELEN
-#define TCP_SND_QUEUELEN        ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
-#undef  TCP_SNDLOWAT
-#define TCP_SNDLOWAT            LWIP_MIN(LWIP_MAX(((TCP_SND_BUF) / 2), (2 * TCP_MSS) + 1), (TCP_SND_BUF) - 1)
-#undef  TCP_SNDQUEUELOWAT
-#define TCP_SNDQUEUELOWAT       LWIP_MAX(((TCP_SND_QUEUELEN) / 2), 5)
-#undef  TCP_WND_UPDATE_THRESHOLD
-#define TCP_WND_UPDATE_THRESHOLD LWIP_MIN((TCP_WND / 4), (TCP_MSS * 4))
-#define MEMP_NUM_TCP_SEG        32
-#define MEMP_NUM_TCP_PCB        10
-#define MEMP_NUM_NETCONN        12
-#define MEMP_NUM_NETBUF         8
-#define MEMP_NUM_TCPIP_MSG_INPKT 16
-#define MEMP_NUM_PBUF           32
-#undef  TCPIP_MBOX_SIZE
-#define TCPIP_MBOX_SIZE         16
-#undef  DEFAULT_TCP_RECVMBOX_SIZE
-#define DEFAULT_TCP_RECVMBOX_SIZE 16
-#undef  DEFAULT_UDP_RECVMBOX_SIZE
-#define DEFAULT_UDP_RECVMBOX_SIZE 16
-#undef  DEFAULT_ACCEPTMBOX_SIZE
-#define DEFAULT_ACCEPTMBOX_SIZE 16
+#define TCPIP_THREAD_STACKSIZE  2048
 
 /* USER CODE END 1 */
 

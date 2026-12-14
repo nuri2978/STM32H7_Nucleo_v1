@@ -362,7 +362,7 @@ static void HttpServerTask(void *argument)
 
 void HttpServer_Start(void)
 {
-  BaseType_t ok = xTaskCreate(HttpServerTask, "HttpServer", 2048, NULL,
+  BaseType_t ok = xTaskCreate(HttpServerTask, "HttpServer", 1024, NULL,
                               (UBaseType_t)osPriorityNormal, NULL);
   configASSERT(ok == pdPASS);
   (void)ok;

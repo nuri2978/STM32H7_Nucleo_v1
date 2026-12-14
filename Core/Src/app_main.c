@@ -239,12 +239,12 @@ void App_Start(void)
 
   /* En yüksek öncelik: başka bir task işlemciyi kilitlese bile LED durum
    * göstermeye devam etsin. Çoğu zaman uyuduğu için diğerlerini etkilemez. */
-  ok = xTaskCreate(HeartbeatTask, "Heartbeat", 1024, NULL,
+  ok = xTaskCreate(HeartbeatTask, "Heartbeat", 512, NULL,
                    (UBaseType_t)osPriorityRealtime1, NULL);
   configASSERT(ok == pdPASS);
 
 #if APP_ENABLE_WEB
-  ok = xTaskCreate(LoadGenTask, "LoadGen", 512, NULL,
+  ok = xTaskCreate(LoadGenTask, "LoadGen", 256, NULL,
                    (UBaseType_t)osPriorityLow, NULL);
   configASSERT(ok == pdPASS);
 #endif
