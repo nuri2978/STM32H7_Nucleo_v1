@@ -81,6 +81,16 @@ typedef struct
   uint32_t restart_fail;  /* yeniden başlatmada HAL_ETH_Init hatası */
   uint32_t rx_null_buf;   /* tamponsuz RX descriptor okundu (yok sayıldı) */
   uint32_t rx_drop;       /* lwIP belleği yetmediği için atılan alım paketi */
+  /* MAC/MTL/MMC: paket MAC'e hiç geliyor mu, nerede kayboluyor? */
+  uint32_t maccr;         /* bit0 RE, bit1 TE, bit13 DM, bit14 FES */
+  uint32_t macpfr;        /* adres filtresi (bit31 RA, bit0 PR) */
+  uint32_t macdr;         /* MAC debug: RX/TX protokol motoru durumu */
+  uint32_t mtlrqdr;       /* MTL RX kuyruğu: bit16-29 bekleyen paket, bit4-5 doluluk */
+  uint32_t mtl_rx_miss;   /* MTLRQMPOCR: kuyruk taştığı için atılan paket */
+  uint32_t dma_rx_miss;   /* DMACMFCR: DMA'nın kaçırdığı paket */
+  uint32_t mmc_rx_crc;    /* CRC hatalı alınan paket (RMII saat/hat sorunu) */
+  uint32_t mmc_rx_align;  /* hizalama hatalı alınan paket */
+  uint32_t mmc_rx_ucast;  /* sağlam alınan unicast paket */
 } eth_diag_t;
 
 /** Ping göstergesi (PE4): son ping anı ve sayısı */

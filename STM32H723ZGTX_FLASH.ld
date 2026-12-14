@@ -151,8 +151,8 @@ SECTIONS
   /* ---------------------------------------------------------------------
    * Ethernet / LwIP bölümü (CubeMX'in ürettiği ethernetif.c bu section
    * isimlerini kullanır).  Adresler STM32CubeMX ETH varsayılanlarıyla aynı:
-   *   RX descriptor'lar : 0x30000000  (8 x 24 byte)
-   *   TX descriptor'lar : 0x30000100  (8 x 24 byte)
+   *   RX descriptor'lar : 0x30000000  (4 x 24 byte)
+   *   TX descriptor'lar : 0x30000060  (4 x 24 byte)
    *   RX pbuf havuzu    : 0x30000200  (ETH_RX_BUFFER_CNT x ~1.5KB)
    * Descriptor sayısını artırırsanız adresleri de güncelleyin; çakışma olursa
    * linker "cannot move location counter backwards" hatası verir.
@@ -162,7 +162,7 @@ SECTIONS
     . = ABSOLUTE(0x30000000);
     *(.RxDecripSection)
 
-    . = ABSOLUTE(0x30000100);
+    . = ABSOLUTE(0x30000060);
     *(.TxDecripSection)
 
     . = ABSOLUTE(0x30000200);

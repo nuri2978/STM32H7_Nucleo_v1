@@ -107,7 +107,7 @@ typedef struct
 } RxBuff_t;
 
 /* Memory Pool Declaration */
-#define ETH_RX_BUFFER_CNT             16U   /* 2 x ETH_RX_DESC_CNT */
+#define ETH_RX_BUFFER_CNT             12U   /* 3 x ETH_RX_DESC_CNT (RX kopyalandığı için bol) */
 LWIP_MEMPOOL_DECLARE(RX_POOL, ETH_RX_BUFFER_CNT, sizeof(RxBuff_t), "Zero-copy RX PBUF pool");
 
 /* Variable Definitions */
@@ -117,13 +117,13 @@ static uint8_t RxAllocStatus;
 
 #pragma location=0x30000000
 ETH_DMADescTypeDef  DMARxDscrTab[ETH_RX_DESC_CNT]; /* Ethernet Rx DMA Descriptors */
-#pragma location=0x30000100
+#pragma location=0x30000060
 ETH_DMADescTypeDef  DMATxDscrTab[ETH_TX_DESC_CNT]; /* Ethernet Tx DMA Descriptors */
 
 #elif defined ( __CC_ARM )  /* MDK ARM Compiler */
 
 __attribute__((at(0x30000000))) ETH_DMADescTypeDef  DMARxDscrTab[ETH_RX_DESC_CNT]; /* Ethernet Rx DMA Descriptors */
-__attribute__((at(0x30000100))) ETH_DMADescTypeDef  DMATxDscrTab[ETH_TX_DESC_CNT]; /* Ethernet Tx DMA Descriptors */
+__attribute__((at(0x30000060))) ETH_DMADescTypeDef  DMATxDscrTab[ETH_TX_DESC_CNT]; /* Ethernet Tx DMA Descriptors */
 
 #elif defined ( __GNUC__ ) /* GNU Compiler */
 
@@ -1206,6 +1206,15 @@ void Eth_DiagSnapshot(void)
   g_eth_diag.rx_own_mask  = rxo;
   g_eth_diag.rx_build_cnt = heth.RxDescList.RxBuildDescCnt;
   g_eth_diag.rx_alloc_err = RxAllocStatus;
+  g_eth_diag.maccr        = heth.Instance->MACCR;
+  g_eth_diag.macpfr       = heth.Instance->MACPFR;
+  g_eth_diag.macdr        = heth.Instance->MACDR;
+  g_eth_diag.mtlrqdr      = heth.Instance->MTLRQDR;
+  g_eth_diag.mtl_rx_miss  = heth.Instance->MTLRQMPOCR;
+  g_eth_diag.dma_rx_miss  = heth.Instance->DMACMFCR;
+  g_eth_diag.mmc_rx_crc   = heth.Instance->MMCRCRCEPR;
+  g_eth_diag.mmc_rx_align = heth.Instance->MMCRAEPR;
+  g_eth_diag.mmc_rx_ucast = heth.Instance->MMCRUPGR;
 }
 
 void Eth_LogStatus(void)
