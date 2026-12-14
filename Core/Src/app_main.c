@@ -29,6 +29,7 @@
 #include "lwip/ip4_addr.h"
 
 #include "led_control.h"
+#include "ethernetif.h"
 #include "task_monitor.h"
 #include "http_server.h"
 
@@ -93,6 +94,7 @@ static void HeartbeatTask(void *argument)
 {
   (void)argument;
   bool link_prev = false;
+  uint32_t diag_cnt = 0U;
 
   for (;;)
   {
@@ -109,6 +111,13 @@ static void HeartbeatTask(void *argument)
     }
 
     if (!link) Led_Toggle(LED_USER);
+
+    /* Her 5 sn'de Ethernet teşhis satırı (link yokken PHY register'larıyla) */
+    if (++diag_cnt >= 50U)
+    {
+      diag_cnt = 0U;
+      Eth_LogStatus();
+    }
     vTaskDelay(pdMS_TO_TICKS(100U));
   }
 }

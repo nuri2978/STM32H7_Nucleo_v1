@@ -40,6 +40,7 @@ u32_t sys_jiffies(void);
 u32_t sys_now(void);
 
 /* USER CODE BEGIN 1 */
-
+/** Ethernet/PHY durumunu ve paket sayaçlarını seri loga yazar. */
+void Eth_LogStatus(void);
 /* USER CODE END 1 */
 #endif

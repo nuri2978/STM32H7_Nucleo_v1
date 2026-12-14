@@ -33,7 +33,14 @@
 
 /* Within 'USER CODE' section, code will be kept by default at each generation */
 /* USER CODE BEGIN 0 */
+#include "app_main.h"
 
+/* Teşhis sayaçları (seri logda ve Eth_LogStatus() ile görülür) */
+static volatile uint32_t s_rx_pkts;
+static volatile uint32_t s_tx_pkts;
+static volatile uint32_t s_tx_err;
+static HAL_StatusTypeDef s_eth_init_status = HAL_ERROR;
+static int32_t           s_phy_init_status = -1;
 /* USER CODE END 0 */
 
 /* Private define ------------------------------------------------------------*/
@@ -233,6 +240,18 @@ static void low_level_init(struct netif *netif)
   /* USER CODE END MACADDRESS */
 
   hal_eth_init_status = HAL_ETH_Init(&heth);
+  s_eth_init_status = hal_eth_init_status;
+  if (hal_eth_init_status != HAL_OK)
+  {
+    /* En sık sebep: PA1'e (ETH_RMII_REF_CLK) 50 MHz saat gelmiyor; MAC
+     * yazılım reset'i REF_CLK olmadan tamamlanmaz. */
+    App_Log("[ETH] HAL_ETH_Init HATA (err=0x%lx). PA1 REF_CLK 50 MHz var mi?\r\n",
+            (unsigned long)HAL_ETH_GetError(&heth));
+  }
+  else
+  {
+    App_Log("[ETH] HAL_ETH_Init OK (RMII)\r\n");
+  }
 
   memset(&TxConfig, 0 , sizeof(ETH_TxPacketConfig));
   TxConfig.Attributes = ETH_TX_PACKETS_FEATURES_CSUM | ETH_TX_PACKETS_FEATURES_CRCPAD;
@@ -290,19 +309,39 @@ static void low_level_init(struct netif *netif)
   DP83848_RegisterBusIO(&DP83848, &DP83848_IOCtx);
 
   /* Initialize the DP83848 ETH PHY */
-  if(DP83848_Init(&DP83848) != DP83848_STATUS_OK)
+  s_phy_init_status = DP83848_Init(&DP83848);
+  if(s_phy_init_status != DP83848_STATUS_OK)
   {
+    App_Log("[ETH] DP83848 MDIO uzerinden bulunamadi (status=%ld). MDC=PC1, MDIO=PA2, ETH_NRST=PE1 kontrol edin\r\n",
+            (long)s_phy_init_status);
     netif_set_link_down(netif);
     netif_set_down(netif);
     return;
   }
 
+/* USER CODE BEGIN PHY_INIT_DIAG */
+  {
+    /* PHY adresi 0 strap'lenmişse DP83848 "isolate" modda açılır ve RMII
+     * hattını sürmez: isolate/power-down bitlerini temizle, auto-neg'i başlat. */
+    uint32_t bcr = 0;
+    if (ETH_PHY_IO_ReadReg(DP83848.DevAddr, DP83848_BCR, &bcr) == 0 &&
+        (bcr & (DP83848_BCR_ISOLATE | DP83848_BCR_POWER_DOWN)) != 0U)
+    {
+      App_Log("[ETH] PHY isolate/power-down modunda (BMCR=0x%04lx), temizleniyor\r\n", (unsigned long)bcr);
+      bcr &= ~(uint32_t)(DP83848_BCR_ISOLATE | DP83848_BCR_POWER_DOWN);
+      bcr |= DP83848_BCR_AUTONEGO_EN | DP83848_BCR_RESTART_AUTONEGO;
+      ETH_PHY_IO_WriteReg(DP83848.DevAddr, DP83848_BCR, bcr);
+    }
+    Eth_LogStatus();
+  }
+/* USER CODE END PHY_INIT_DIAG */
+
   if (hal_eth_init_status == HAL_OK)
   {
     PHYLinkState = DP83848_GetLinkState(&DP83848);
 
-    /* Get link state */
-    if(PHYLinkState <= DP83848_STATUS_LINK_DOWN)
+    /* Get link state (auto-neg bitmemişse link'i EthLink task'ı sonra açar) */
+    if((PHYLinkState <= DP83848_STATUS_LINK_DOWN) || (PHYLinkState == DP83848_STATUS_AUTONEGO_NOTDONE))
     {
       netif_set_link_down(netif);
       netif_set_down(netif);
@@ -351,7 +390,10 @@ static void low_level_init(struct netif *netif)
   }
   else
   {
-    Error_Handler();
+    /* Kartı kilitlemek yerine (Error_Handler) link'i kapalı bırak; seri
+     * logda sebep görünsün, web/LED çalışmaya devam etsin. */
+    netif_set_link_down(netif);
+    netif_set_down(netif);
   }
 #endif /* LWIP_ARP || LWIP_ETHERNET */
 
@@ -417,6 +459,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
     if(HAL_ETH_Transmit_IT(&heth, &TxConfig) == HAL_OK)
     {
       errval = ERR_OK;
+      s_tx_pkts++;
     }
     else
     {
@@ -433,6 +476,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
         /* Other error */
         pbuf_free(p);
         errval =  ERR_IF;
+        s_tx_err++;
       }
     }
   }while(errval == ERR_BUF);
@@ -483,6 +527,7 @@ void ethernetif_input(void* argument)
         p = low_level_input( netif );
         if (p != NULL)
         {
+          s_rx_pkts++;
           if (netif->input( p, netif) != ERR_OK )
           {
             pbuf_free(p);
@@ -845,6 +890,8 @@ void ethernet_link_thread(void* argument)
       MACConf.Speed = speed;
       HAL_ETH_SetMACConfig(&heth, &MACConf);
       HAL_ETH_Start_IT(&heth);
+      App_Log("[ETH] Link UP: %s %s\r\n", (speed == ETH_SPEED_100M) ? "100M" : "10M",
+              (duplex == ETH_FULLDUPLEX_MODE) ? "Full" : "Half");
       LOCK_TCPIP_CORE();
       netif_set_up(netif);
       netif_set_link_up(netif);
@@ -933,5 +980,42 @@ void HAL_ETH_TxFreeCallback(uint32_t * buff)
 }
 
 /* USER CODE BEGIN 8 */
+
+/**
+  * @brief  Ethernet/PHY durumunu seri loga yazar (teşhis için).
+  *         DP83848 register'ları: BMCR(0x00) BMSR(0x01) PHYID(0x02/0x03)
+  *         PHYSTS(0x10) RBR(0x17, bit5 = RMII modu) PHYCR(0x19, bit4:0 = adres)
+  */
+void Eth_LogStatus(void)
+{
+  uint32_t bmcr = 0, bmsr = 0, id1 = 0, id2 = 0, physts = 0, rbr = 0, phycr = 0;
+  uint32_t a = DP83848.DevAddr;
+
+  App_Log("[ETH] MAC init=%s, PHY init=%ld, PHY adres=%lu, rx=%lu tx=%lu txerr=%lu\r\n",
+          (s_eth_init_status == HAL_OK) ? "OK" : "HATA", (long)s_phy_init_status,
+          (unsigned long)a, (unsigned long)s_rx_pkts, (unsigned long)s_tx_pkts,
+          (unsigned long)s_tx_err);
+
+  if (s_phy_init_status != DP83848_STATUS_OK) return;
+
+  ETH_PHY_IO_ReadReg(a, 0x00U, &bmcr);
+  ETH_PHY_IO_ReadReg(a, 0x01U, &bmsr);
+  ETH_PHY_IO_ReadReg(a, 0x01U, &bmsr);   /* link biti latch'li: 2. okuma güncel */
+  ETH_PHY_IO_ReadReg(a, 0x02U, &id1);
+  ETH_PHY_IO_ReadReg(a, 0x03U, &id2);
+  ETH_PHY_IO_ReadReg(a, 0x10U, &physts);
+  ETH_PHY_IO_ReadReg(a, 0x17U, &rbr);
+  ETH_PHY_IO_ReadReg(a, 0x19U, &phycr);
+
+  App_Log("[ETH] PHYID=%04lx:%04lx (DP83848: 2000:5C9x) BMCR=%04lx BMSR=%04lx PHYSTS=%04lx RBR=%04lx PHYCR=%04lx\r\n",
+          (unsigned long)id1, (unsigned long)id2, (unsigned long)bmcr, (unsigned long)bmsr,
+          (unsigned long)physts, (unsigned long)rbr, (unsigned long)phycr);
+  App_Log("[ETH] link=%s autoneg=%s RMII=%s %s %s\r\n",
+          (bmsr & 0x0004U) ? "UP" : "DOWN",
+          (bmsr & 0x0020U) ? "tamam" : "bekliyor",
+          (rbr & 0x0020U) ? "EVET" : "HAYIR (strap MII!)",
+          (physts & 0x0002U) ? "10M" : "100M",
+          (physts & 0x0004U) ? "Full" : "Half");
+}
 
 /* USER CODE END 8 */
