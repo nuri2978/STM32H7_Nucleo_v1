@@ -47,10 +47,10 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 ## 3. Kullanım
 
 1. Kartı Ethernet ile bilgisayarınızın veya router'ınızın bulunduğu ağa bağlayın.
-2. Varsayılan **statik IP: `192.168.1.100`** (maske `255.255.255.0`, ağ geçidi `192.168.1.1`).
-   - Bilgisayarınız farklı bir ağdaysa (ör. doğrudan kabloyla bağlıysanız) bilgisayarın IP'sini `192.168.1.x` olarak ayarlayın.
+2. Varsayılan **statik IP: `169.254.135.170`** (maske `255.255.0.0`, ağ geçidi yok). Bu, link-local (APIPA) aralığıdır: kart bilgisayara doğrudan kabloyla bağlıysa ve bilgisayar DHCP bulamazsa Windows kendine otomatik olarak `169.254.x.x` verir; ek ayar gerekmez.
+   - Bilgisayarınızın IP'sini elle verecekseniz `169.254.x.x` / `255.255.0.0` aralığında, kartınkinden farklı bir adres seçin.
    - IP'yi değiştirmek için: CubeMX → *Middleware → LWIP → General Settings* → `IP_ADDRESS`, `NETMASK_ADDRESS`, `GATEWAY_ADDRESS` (veya `LWIP_DHCP = Enabled`).
-3. Tarayıcıdan **http://192.168.1.100/** adresini açın.
+3. Tarayıcıdan **http://169.254.135.170/** adresini açın.
 4. İsteğe bağlı: kartın USB-UART portunu (**UART4: PD1 = TX, PD0 = RX, 115200 8N1**) bir seri terminalle açarsanız açılış mesajlarını, IP adresini, link durumunu ve LED komutlarını görürsünüz.
 
 ### HTTP API
@@ -62,7 +62,7 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 | POST | `/api/led?id=1&state=toggle` | `id`: 1 = MCU_LED_1 · `state`: `on`, `off`, `toggle` |
 | POST | `/api/load?value=30` | LoadGen yükü, %0–90 |
 
-Örnek: `curl -X POST "http://192.168.1.100/api/led?id=2&state=on"`
+Örnek: `curl -X POST "http://169.254.135.170/api/led?id=1&state=on"`
 
 ## 4. Mimari
 
@@ -139,7 +139,7 @@ Yazılımda kullanılan pinler:
 | Saat | HSE 25 MHz osilatör (bypass, PH0) → PLL1 (M=5, N=160, P=2) → **SYSCLK 400 MHz**, HCLK 200 MHz, APB'ler 100 MHz |
 | Cortex-M7 | I-Cache **açık**, D-Cache **kapalı**, MPU: arka plan bölgesi + D2 SRAM (0x30000000, 32 KB) non-cacheable |
 | ETH | RMII: PA1 REF_CLK, PA2 MDIO, PA7 CRS_DV, PC1 MDC, PC4 RXD0, PC5 RXD1, PB11 TX_EN, PB12 TXD0, PB13 TXD1 · ETH IRQ önceliği 5 |
-| LwIP | statik IP 192.168.1.100, PHY sürücüsü DP83848 (`Drivers/BSP/Components/dp83848`, PHY adresi otomatik bulunur) |
+| LwIP | statik IP 169.254.135.170 / 255.255.0.0, PHY sürücüsü DP83848 (`Drivers/BSP/Components/dp83848`, PHY adresi otomatik bulunur) |
 | FreeRTOS | CMSIS_V2, heap 64 KB, `USE_TRACE_FACILITY=1`, `GENERATE_RUN_TIME_STATS=1` |
 | HAL timebase | TIM6 (SysTick FreeRTOS'a bırakıldı) |
 | GPIO | PB14 = MCU_LED_1, PE1 = ETH_NRST (PHY reset, açılışta 10 ms LOW sonra HIGH) |
@@ -186,7 +186,7 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 | "Some projects cannot be imported because they already exist in the workspace" | Aynı isimde proje zaten var: Project Explorer'da silin (*Delete contents on disk* KAPALI) ve yeniden import edin |
 | Project Explorer'da proje var ama görünmüyor | Project Explorer → ⋮ menüsü → *Filters and Customization* → filtreleri kontrol edin; *Window → Show View → Project Explorer* ile yeniden açın |
 | Ping yok, MCU_LED_1 hızlı yanıp sönüyor | Ethernet link yok: kablo/switch, PHY reset (PE1), PHY'nin 50 MHz REF_CLK'i ve RMII strap'i. Seri logda `[NET]` satırlarına bakın |
-| Link var ama ping yok | IP/subnet uyumsuz; bilgisayarın IP'sini 192.168.1.x yapın |
+| Link var ama ping yok | IP/subnet uyumsuz; bilgisayarın IP'si 169.254.x.x / 255.255.0.0 olmalı |
 | Açılışta HardFault | `lwipopts.h` USER CODE 1 bölümü kayıp (`LWIP_RAM_HEAP_POINTER`) veya linker'da `.lwip_sec` yok |
 | Derleme: `stm32h7xx_hal.h` / `FreeRTOS.h` bulunamadı | `Drivers/` veya `Middlewares/` eksik: depoyu yeniden indirin (ZIP yerine `git clone` önerilir) |
 | Derleme: `huart4` tanımsız | UART4 *Asynchronous* modda etkin değil |
