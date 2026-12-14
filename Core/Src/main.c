@@ -106,10 +106,9 @@ int main(void)
   HAL_Delay(10);
   HAL_GPIO_WritePin(ETH_NRST_GPIO_Port, ETH_NRST_Pin, GPIO_PIN_SET);
   HAL_Delay(50);
-
+  g_boot_stage = 1U;    /* donanım init bitti, RTOS başlıyor */
   /* USER CODE END 2 */
 
-  g_boot_stage = 1U;    /* donanım init bitti, RTOS başlıyor */
   /* Init scheduler */
   osKernelInitialize();
 
