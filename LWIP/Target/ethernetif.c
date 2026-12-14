@@ -164,6 +164,9 @@ dp83848_IOCtx_t  DP83848_IOCtx = {ETH_PHY_IO_Init,
 /* MDIO erişimi tek seferde bir task: EthLink thread'i ile Heartbeat'in
  * Eth_LogStatus'u aynı anda PHY okursa sonuçlar karışır (sahte link düşmesi). */
 static SemaphoreHandle_t s_mdio_mutex;
+/* RX descriptor listesine tek seferde tek erişim: EthIf (HAL_ETH_ReadData)
+ * ile Eth_Restart aynı anda çalışırsa aynı tampon iki kez serbest bırakılır. */
+static SemaphoreHandle_t s_rx_mutex;
 
 static bool mdio_lock(void)
 {
@@ -273,6 +276,7 @@ static void low_level_init(struct netif *netif)
     GPIO_InitTypeDef gi = {0};
     g_boot_stage = 11U;   /* low_level_init: REF_CLK testi */
     if (s_mdio_mutex == NULL) s_mdio_mutex = xSemaphoreCreateMutex();
+    if (s_rx_mutex == NULL)   s_rx_mutex   = xSemaphoreCreateMutex();
     uint32_t prev, cur, toggles = 0U;
     __HAL_RCC_GPIOA_CLK_ENABLE();
     gi.Pin = GPIO_PIN_1;
@@ -1174,7 +1178,9 @@ static void Eth_InputThread(void *argument)
     {
       do
       {
+        xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
         p = low_level_input(netif);
+        xSemaphoreGive(s_rx_mutex);
         if (p != NULL)
         {
           g_eth_diag.rx_pkts++;
@@ -1201,7 +1207,22 @@ static void Eth_InputThread(void *argument)
  * gönderim/alım durur. Burada bekleyen her şey serbest bırakılır ve MAC/DMA
  * HAL_ETH_Init ile (yazılım reset dahil) baştan kurulur.
  * TCPIP core kilidi tutulurken çağrılmalı (low_level_output aynı anda çalışmasın). */
+static void Eth_RestartLocked(uint32_t speed, uint32_t duplex);
+
+/* Yeniden kurulum sırasında: EthIf thread'i RX listesine dokunamaz (s_rx_mutex),
+ * ETH kesmesi de kapalıdır (yarım kurulmuş durumda gState/DMA'ya dokunmasın). */
 static void Eth_Restart(uint32_t speed, uint32_t duplex)
+{
+  xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
+  HAL_NVIC_DisableIRQ(ETH_IRQn);
+  __DSB();
+  __ISB();
+  Eth_RestartLocked(speed, duplex);
+  HAL_NVIC_EnableIRQ(ETH_IRQn);
+  xSemaphoreGive(s_rx_mutex);
+}
+
+static void Eth_RestartLocked(uint32_t speed, uint32_t duplex)
 {
   ETH_MACConfigTypeDef MACConf = {0};
 
