@@ -1273,13 +1273,67 @@ static void Eth_Restart(uint32_t speed, uint32_t duplex)
  *    yeniden başlıyordu).
  *  - Kablo takılınca ETH temiz şekilde yeniden kurulur (Eth_Restart).
  *  - Tüm netif/ETH işlemleri TCPIP core kilidi altında. */
+#define ETH_RX_STALL_MS   5000U   /* bu süre hiç paket alınmazsa ETH yeniden kurulur */
+
 static void Eth_LinkLoop(struct netif *netif)
 {
   int32_t PHYLinkState;
   uint32_t speed = 0U, duplex = 0U, linkchanged;
+  uint32_t loop_cnt = 0U, last_rx = 0U, idle_ms = 0U, ucast_at_last_rx = 0U;
 
   for (;;)
   {
+    /* Saniyede bir PHY durumunu oku (MDIO yalnızca bu thread'den) */
+    if ((++loop_cnt % 10U) == 0U)
+    {
+      uint32_t v = 0U, a = DP83848.DevAddr;
+      (void)ETH_PHY_IO_ReadReg(a, 0x01U, &v);   /* link biti latch'li: 2. okuma güncel */
+      if (ETH_PHY_IO_ReadReg(a, 0x01U, &v) == 0) g_eth_diag.bmsr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x00U, &v) == 0) g_eth_diag.bmcr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x10U, &v) == 0) g_eth_diag.physts = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x17U, &v) == 0) g_eth_diag.rbr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x14U, &v) == 0) g_eth_diag.phy_fcscr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x15U, &v) == 0) g_eth_diag.phy_recr = v;
+    }
+
+    /* Alım durması: link açık ama ETH_RX_STALL_MS boyunca hiç paket yok.
+     * Durma anının MAC/MTL/DMA kaydını al, sonra ETH'yi temiz kur (kablo
+     * çıkar-tak ile aynı yol). */
+    if (netif_is_link_up(netif))
+    {
+      if (g_eth_diag.rx_pkts != last_rx)
+      {
+        last_rx = g_eth_diag.rx_pkts;
+        idle_ms = 0U;
+        ucast_at_last_rx = heth.Instance->MMCRUPGR;
+      }
+      else if ((idle_ms += 100U) >= ETH_RX_STALL_MS)
+      {
+        uint32_t rxo = 0U;
+        for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
+        {
+          if ((DMARxDscrTab[i].DESC3 & ETH_DMARXNDESCRF_OWN) != 0U) rxo |= (1UL << i);
+        }
+        g_eth_diag.stall_dmadsr  = heth.Instance->DMADSR;
+        g_eth_diag.stall_dmacsr  = heth.Instance->DMACSR;
+        g_eth_diag.stall_macdr   = heth.Instance->MACDR;
+        g_eth_diag.stall_mtlrqdr = heth.Instance->MTLRQDR;
+        g_eth_diag.stall_ucast   = heth.Instance->MMCRUPGR - ucast_at_last_rx;
+        g_eth_diag.stall_rx_own  = rxo;
+        g_eth_diag.stall_restarts++;
+        LOCK_TCPIP_CORE();
+        Eth_Restart(g_eth_diag.speed_100m ? ETH_SPEED_100M : ETH_SPEED_10M,
+                    g_eth_diag.full_duplex ? ETH_FULLDUPLEX_MODE : ETH_HALFDUPLEX_MODE);
+        UNLOCK_TCPIP_CORE();
+        idle_ms = 0U;
+        ucast_at_last_rx = heth.Instance->MMCRUPGR;
+      }
+    }
+    else
+    {
+      idle_ms = 0U;
+    }
+
     PHYLinkState = DP83848_GetLinkState(&DP83848);
     linkchanged = 0U;
 
@@ -1361,6 +1415,17 @@ void Eth_DiagSnapshot(void)
   g_eth_diag.rx_own_mask  = rxo;
   g_eth_diag.rx_build_cnt = heth.RxDescList.RxBuildDescCnt;
   g_eth_diag.rx_alloc_err = RxAllocStatus;
+  g_eth_diag.maccr        = heth.Instance->MACCR;
+  g_eth_diag.macpfr       = heth.Instance->MACPFR;
+  g_eth_diag.macdr        = heth.Instance->MACDR;
+  g_eth_diag.mtlrqdr      = heth.Instance->MTLRQDR;
+  g_eth_diag.rx_desc_cur  = heth.Instance->DMACCARDR;
+  g_eth_diag.rx_desc_tail = heth.Instance->DMACRDTPR;
+  g_eth_diag.mtl_rx_miss  = heth.Instance->MTLRQMPOCR;
+  g_eth_diag.dma_rx_miss  = heth.Instance->DMACMFCR;
+  g_eth_diag.mmc_rx_ucast = heth.Instance->MMCRUPGR;
+  g_eth_diag.mmc_rx_crc   = heth.Instance->MMCRCRCEPR;
+  g_eth_diag.mmc_rx_align = heth.Instance->MMCRAEPR;
 }
 
 void Eth_LogStatus(void)
