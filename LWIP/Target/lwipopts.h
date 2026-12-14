@@ -127,7 +127,7 @@
 #endif
 
 #undef  MEM_SIZE
-#define MEM_SIZE                (24 * 1024)
+#define MEM_SIZE                (48 * 1024)   /* geniş pay */
 
 /* 2) netconn_set_recvtimeout() için: takılan istemci sunucuyu kilitlemesin */
 #undef  LWIP_SO_RCVTIMEO
@@ -136,7 +136,7 @@
 /* 3) tcpip_thread stack'i: CubeMX varsayılanı 1024 byte; Debug (-O0)
  *    derlemesinde TCP işleme için dar kalabilir. */
 #undef  TCPIP_THREAD_STACKSIZE
-#define TCPIP_THREAD_STACKSIZE  2048
+#define TCPIP_THREAD_STACKSIZE  8192
 
 /* USER CODE END 1 */
 

@@ -1,12 +1,11 @@
-# STM32H723VG · FreeRTOS + LwIP Web Paneli (DP83848)
+# STM32H723VG · FreeRTOS + LwIP Ethernet (DP83848) – ping
 
-> **Şu an yalnızca ping modu:** `Core/Inc/app_main.h` içinde `APP_ENABLE_WEB` = **0**. Web sunucusu, task monitörü ve LoadGen çalışmaz; sadece LwIP (ping/ICMP, ARP) ve durum LED'i aktiftir. Web panelini geri açmak için değeri **1** yapıp yeniden derleyin.
+STM32H723VGT6 (LQFP100) tabanlı özel kart için DP83848 PHY (RMII, harici 50 MHz) üzerinden çalışan FreeRTOS + LwIP Ethernet projesi:
 
-STM32H723VGT6 (LQFP100) tabanlı özel kart için, DP83848 Ethernet PHY üzerinden çalışan bir web arayüzü:
-
-- **Gerçek zamanlı FreeRTOS task izleme**: her task'ın durumu (Running / Ready / Blocked / Suspended), önceliği, **anlık CPU yüzdesi**, boş stack miktarı ve toplam çalışma süresi. Ayrıca toplam CPU yükü, boş heap ve çalışma süresi. Sayfa her 1 sn'de güncellenir (250 ms – 2 s arası seçilebilir).
-- **LED kontrolü / durum göstergesi**: MCU_LED_1 (PB14) Ethernet durumunu gösterir (aşağıdaki tablo); web sayfasından komut gelince web'e geçer.
-- **Yük üreteci**: sayfadaki kaydırıcıyla düşük öncelikli `LoadGen` task'ına yapay CPU yükü verilir. Böylece CPU dağılımının canlı değiştiğini görebilirsiniz.
+- **Ping (ICMP) ve ARP**: kart `169.254.135.170` adresinden cevap verir.
+- **PE4 (PING_OUT)**: karta ping gelince HIGH olur, son ping'den 1 sn sonra LOW olur.
+- **Kablo çıkar-tak**: ETH temiz şekilde yeniden kurulur.
+- **UART'sız teşhis**: MCU_LED_1 (PB14) durum kodları ve debugger'dan okunan `g_eth_diag`, `g_fault`, `g_hang`.
 
 Proje **STM32CubeMX** ile yapılandırılır (`STM32H7_Nucleo_v1.ioc`) ve **STM32CubeIDE** ile derlenir.
 
@@ -52,66 +51,36 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 2. Varsayılan **statik IP: `169.254.135.170`** (maske `255.255.0.0`, ağ geçidi yok). Bu, link-local (APIPA) aralığıdır: kart bilgisayara doğrudan kabloyla bağlıysa ve bilgisayar DHCP bulamazsa Windows kendine otomatik olarak `169.254.x.x` verir; ek ayar gerekmez.
    - Bilgisayarınızın IP'sini elle verecekseniz `169.254.x.x` / `255.255.0.0` aralığında, kartınkinden farklı bir adres seçin.
    - IP'yi değiştirmek için: CubeMX → *Middleware → LWIP → General Settings* → `IP_ADDRESS`, `NETMASK_ADDRESS`, `GATEWAY_ADDRESS` (veya `LWIP_DHCP = Enabled`).
-3. Tarayıcıdan **http://169.254.135.170/** adresini açın.
-4. İsteğe bağlı: kartın USB-UART portunu (**UART4: PD1 = TX, PD0 = RX, 115200 8N1**) bir seri terminalle açarsanız açılış mesajlarını, IP adresini, link durumunu ve LED komutlarını görürsünüz.
-
-### HTTP API
-
-| Metod | Yol | Açıklama |
-|---|---|---|
-| GET | `/` | Web arayüzü |
-| GET | `/api/status` | Sistem, LED ve task durumu (JSON) |
-| POST | `/api/led?id=1&state=toggle` | `id`: 1 = MCU_LED_1 · `state`: `on`, `off`, `toggle` |
-| POST | `/api/load?value=30` | LoadGen yükü, %0–90 |
-
-Örnek: `curl -X POST "http://169.254.135.170/api/led?id=1&state=on"`
+3. Komut satırından `ping -t 169.254.135.170` ile test edin. Her ping'de PE4 HIGH olur.
 
 ## 4. Mimari
 
-```
-                      ┌──────────────────────────── FreeRTOS ───────────────────────────┐
- Tarayıcı ──HTTP──▶   │ HttpServer (netconn, port 80) ──▶ Monitor_GetSnapshot() ──▶ JSON │
- (1 sn polling)       │        │                                   ▲                    │
-                      │        ├──▶ Led_Set/Toggle (MCU_LED_1)     │ her 1 sn            │
-                      │        └──▶ App_SetLoad ──▶ LoadGen        Monitor task          │
-                      │                                (uxTaskGetSystemState + DWT)      │
-                      │ tcpip_thread / EthIf / EthLink (LwIP + DP83848 PHY, RMII)        │
-                      │ Heartbeat (LED)   defaultTask (MX_LWIP_Init → App_Start)          │
-                      └──────────────────────────────────────────────────────────────────┘
-```
+| Task | Görev |
+|---|---|
+| `Heartbeat` | En yüksek öncelik. LED durum kodu, `g_eth_diag` anlık görüntüsü, PE4 zamanlaması |
+| `EthIf` | ETH alımı: DMA tamponundaki çerçeve lwIP pbuf'una kopyalanır, tampon hemen geri verilir |
+| `EthLink` | PHY link takibi, kablo takılınca temiz ETH yeniden kurulumu, 10 sn alım durursa otomatik kurtarma |
+| `tcpip_thread` | LwIP çekirdeği |
+| `defaultTask` | LwIP'i başlatır, uygulama task'larını oluşturur |
 
-| Task | Öncelik | Görev |
-|---|---|---|
-| `tcpip_thread` | High (40) | LwIP çekirdeği (CubeMX) |
-| `EthIf` / `EthLink` | CubeMX | Ethernet RX ve PHY link takibi (CubeMX) |
-| `Monitor` | AboveNormal (32) | Her 1 sn'de task istatistiklerini örnekler |
-| `HttpServer` | Normal (24) | Web sunucusu |
-| `defaultTask` | Normal (24) | LwIP'i başlatır, uygulama task'larını oluşturur |
-| `Heartbeat` | BelowNormal (16) | Link yokken MCU_LED_1'i yakıp söndürür, link değişimini loglar |
-| `LoadGen` | Low (8) | Ayarlanabilir yapay CPU yükü |
+**Bellek (geniş pay):** FreeRTOS heap 128 KB · lwIP heap 48 KB · stack: tcpip 8 KB, EthLink 8 KB, defaultTask 8 KB, EthIf 4 KB, Heartbeat 4 KB, Timer 4 KB.
 
-**CPU yüzdesi nasıl hesaplanıyor?** FreeRTOS run-time stats sayacı olarak Cortex-M7 **DWT çevrim sayacı** (`DWT->CYCCNT`) kullanılır, ek bir timer gerekmez. Monitor task'ı her saniye `uxTaskGetSystemState()` çağırır ve iki örnek arasındaki farktan task başına **anlık** CPU kullanımını hesaplar (açılıştan beri ortalama değil). Toplam CPU yükü `100 − IDLE%` olarak gösterilir.
+**HAL ETH yaması:** FW_H7 1.11.2'deki `stm32h7xx_hal_eth.c` RX tail pointer'ı yanlış hesaplıyordu (DMA'ya tek descriptor bırakıyor, henüz doldurulmamış descriptor'a erişim veriyordu). ST'nin güncel sürücüsündeki düzeltme (`tailidx = (N + descidx - 1) % N`, `__DSB`, descriptor listesi init temizliği) dosyaya uygulandı ve `[Proje yaması]` ile işaretlendi. CubeMX sürücüyü eski sürümle değiştirse bile `ethernetif.c` (USER CODE) tail'i her okumadan sonra doğru değere yeniden yazar.
+
+**CubeMX'e dayanıklılık:** `ethernetif.c`'deki tüm düzeltmeler `USER CODE` bloklarındadır. Üretilen `low_level_output`, `ethernetif_input` ve link döngüsü kullanılmaz; yerlerine `Eth_LinkOutput`, `Eth_InputThread`, `Eth_LinkLoop` çalışır.
 
 ### Dosyalar
 
 | Dosya | İçerik |
 |---|---|
-| `.project`, `.cproject` | STM32CubeIDE proje dosyaları (Debug/Release, STM32H723ZGTx, FPU fpv5-d16 hard) |
-| `STM32H7_Nucleo_v1.ioc` | CubeMX yapılandırması (pinler, saat, ETH, FreeRTOS, LwIP, UART4) |
-| `STM32H723ZGTX_FLASH.ld` | Linker script; Ethernet DMA bölümleri (`.lwip_sec`) eklenmiş |
-| `Core/Src/app_main.c` | Uygulama başlangıcı, UART log, Heartbeat ve LoadGen task'ları |
-| `Core/Src/task_monitor.c` | Run-time stats sayacı (DWT) ve task örnekleyici |
-| `Core/Src/http_server.c` | HTTP sunucusu ve JSON API |
+| `.project`, `.cproject` | STM32CubeIDE proje dosyaları |
+| `STM32H7_Nucleo_v1.ioc` | CubeMX yapılandırması |
+| `STM32H723ZGTX_FLASH.ld` | Linker script; Ethernet DMA bölümleri (`.lwip_sec`) |
+| `Core/Src/app_main.c` | Uygulama başlangıcı, Heartbeat task'ı |
+| `Core/Src/stm32h7xx_it.c` | HardFault kaydı (`g_fault`), kilitlenme bekçisi (`g_hang`), ETH kesmesi |
 | `Core/Src/led_control.c` | MCU_LED_1 sürücüsü |
-| `Core/Src/web_page.c` | Gömülü HTML (**otomatik üretilir**) |
-| `web/index.html` | Web arayüzünün kaynağı |
-| `tools/html2c.py` | `web/index.html` → `Core/Src/web_page.c` dönüştürücü |
-| `Core/Src/freertos.c` | CubeMX dosyası; `USER CODE` bölümlerinde uygulama çağrıları var |
-| `LWIP/Target/lwipopts.h` | CubeMX dosyası; `USER CODE 1` bölümünde H723'e özel LwIP ayarları var |
-| `LWIP/Target/ethernetif.c` | ETH sürücüsü ↔ LwIP bağlantısı, DP83848 link takibi (`EthIf`, `EthLink` task'ları) |
-| `Core/Src/main.c` | Saat (400 MHz), MPU, GPIO, UART4 başlatma, PHY reset (CubeMX biçiminde) |
-
-**Web sayfasını değiştirmek için:** `web/index.html`'i düzenleyin, `python3 tools/html2c.py` komutunu çalıştırın ve projeyi yeniden derleyin.
+| `LWIP/Target/ethernetif.c` | ETH ↔ LwIP, DP83848 link takibi, teşhis (`g_eth_diag`) |
+| `LWIP/Target/lwipopts.h` | `USER CODE 1` bölümünde projeye özel LwIP ayarları |
 
 ## Kart pin özeti (şemaya göre)
 
@@ -143,7 +112,7 @@ Yazılımda kullanılan pinler:
 | Cortex-M7 | I-Cache **açık**, D-Cache **kapalı**, MPU: arka plan bölgesi + D2 SRAM (0x30000000, 32 KB) non-cacheable |
 | ETH | RMII: PA1 REF_CLK, PA2 MDIO, PA7 CRS_DV, PC1 MDC, PC4 RXD0, PC5 RXD1, PB11 TX_EN, PB12 TXD0, PB13 TXD1 · ETH IRQ önceliği 5 |
 | LwIP | statik IP 169.254.135.170 / 255.255.0.0, PHY sürücüsü DP83848 (`Drivers/BSP/Components/dp83848`, PHY adresi otomatik bulunur) |
-| FreeRTOS | CMSIS_V2, heap 64 KB, `USE_TRACE_FACILITY=1`, `GENERATE_RUN_TIME_STATS=1` |
+| FreeRTOS | CMSIS_V2, heap 128 KB, `USE_TRACE_FACILITY=1`, `GENERATE_RUN_TIME_STATS=1` |
 | HAL timebase | TIM6 (SysTick FreeRTOS'a bırakıldı) |
 | GPIO | PB14 = MCU_LED_1, PE4 = PING_OUT, PE1 = ETH_NRST (PHY reset, açılışta 10 ms LOW sonra HIGH) |
 | UART4 | PD1 = TX, PD0 = RX, 115200 8N1 (USB-UART; şemada USB_UART_RX/TX) |
@@ -159,7 +128,7 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 1. **Clock Configuration** sekmesinde kırmızı hata olmamalı. Varsa: *RCC → Parameter Settings → Power Regulator Voltage Scale* = **Scale 1** (400 MHz için) veya **Scale 0** (550 MHz için). İsterseniz *Resolve Clock Issues*'a basın.
 2. **Middleware → LWIP → Platform Settings**: *Driver_PHY* = **DP83848**.
 3. **Middleware → LWIP → General Settings**: `LWIP_DHCP` Disabled ve IP adresi doğru.
-4. **Middleware → FREERTOS → Config parameters**: `TOTAL_HEAP_SIZE = 65536`, `USE_TRACE_FACILITY = Enabled`, `GENERATE_RUN_TIME_STATS = Enabled`.
+4. **Middleware → FREERTOS → Config parameters**: `TOTAL_HEAP_SIZE = 131072`, `MINIMAL_STACK_SIZE = 256`, `TIMER_TASK_STACK_DEPTH = 1024`, `USE_TRACE_FACILITY = Enabled`, `GENERATE_RUN_TIME_STATS = Enabled`.
 5. **System Core → NVIC**: *Ethernet global interrupt* etkin, öncelik **5** (≥ `LIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`).
 6. **System Core → SYS**: *Timebase Source* = **TIM6**.
 7. Generate sonrası:
@@ -186,7 +155,7 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 
 **Debugger ile (UART gerekmez):** CubeIDE'de *Debug* ile çalıştırın, sonra *Suspend* (⏸) yapın.
 - **Window → Show View → Live Expressions** → `g_eth_diag` ekleyin: `mac_init_ok`, `phy_found`, `phy_addr`, `link_up`, `rx_pkts`, `tx_pkts` ve PHY register'ları (`phy_id1` = 0x2000 olmalı, `rbr` bit5 = 1 → RMII modu).
-- HardFault'ta **Window → Show View → Fault Analyzer** hatanın sebebini ve adresini gösterir.
+- HardFault'ta CubeIDE önce `HardFault_Handler` girişinde durur: **Resume (F8)** deyin; kod `g_fault`'u doldurup kendisi tekrar durur (`__BKPT`). Ardından `g_fault.pc/lr/cfsr/task` değerlerine ve *Debug* penceresindeki çağrı listesine bakın.
 
 ## 7. Sorun giderme
 
@@ -200,5 +169,4 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 | Açılışta HardFault | `lwipopts.h` USER CODE 1 bölümü kayıp (`LWIP_RAM_HEAP_POINTER`) veya linker'da `.lwip_sec` yok |
 | Derleme: `stm32h7xx_hal.h` / `FreeRTOS.h` bulunamadı | `Drivers/` veya `Middlewares/` eksik: depoyu yeniden indirin (ZIP yerine `git clone` önerilir) |
 | Derleme: `huart4` tanımsız | UART4 *Asynchronous* modda etkin değil |
-| Tüm task'ların CPU'su %0 | FreeRTOS'ta `GENERATE_RUN_TIME_STATS` / `USE_TRACE_FACILITY` kapalı |
-| `defaultTask`/`HttpServer` stack'i kırmızı | Task stack'ini artırın (`freertos.c` / `http_server.c`) |
+| 1.5 sn yanık + 2 kısa sönme | Stack taşması: `g_fault.task` hangi task olduğunu gösterir |

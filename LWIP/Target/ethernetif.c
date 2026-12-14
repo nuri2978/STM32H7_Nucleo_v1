@@ -52,7 +52,7 @@ static int32_t      s_phy_init_status = -1;
 #define ETHIF_TX_TIMEOUT (2000U)
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Stack size of the interface thread */
-#define INTERFACE_THREAD_STACK_SIZE ( 512 )
+#define INTERFACE_THREAD_STACK_SIZE ( 1024 )   /* word: 4 KB */
 /* USER CODE END OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Network interface name */
 #define IFNAME0 's'
@@ -218,7 +218,22 @@ void HAL_ETH_ErrorCallback(ETH_HandleTypeDef *handlerEth)
  * "Generate Code" yapılsa da silinmezler. Üretilen low_level_output,
  * ethernetif_input ve ethernet_link_thread döngüsü kullanılmaz; yerlerine
  * USER CODE 8'deki sürümler çalışır. */
-static struct pbuf *low_level_input(struct netif *netif);
+/* RX: DMA'nın yazdığı tamponlar (AXI SRAM, D-Cache kapalı). Her çerçeve
+ * EthIf thread'inde hemen lwIP pbuf'una kopyalanır ve tampon geri verilir;
+ * zero-copy'deki "tampon hem DMA'da hem lwIP'de" durumu oluşamaz. */
+#define ETH_RX_SEG_CNT   12U   /* 4 descriptor + bol yedek */
+typedef struct rx_seg
+{
+  uint8_t        data[ETH_RX_BUFFER_SIZE];   /* ilk alan: tampon adresi == yapı adresi */
+  struct rx_seg *next;
+  uint32_t       len;
+  volatile uint32_t used;
+} __attribute__((aligned(32))) rx_seg_t;
+static rx_seg_t s_rx_seg[ETH_RX_SEG_CNT];
+
+static uint8_t *Eth_RxSegAlloc(void);
+static void  Eth_RxSegFreeChain(rx_seg_t *seg);
+static void  Eth_FixRxTail(void);
 static err_t Eth_LinkOutput(struct netif *netif, struct pbuf *p);
 static void  Eth_InputThread(void *argument);
 static void  Eth_LinkLoop(struct netif *netif) __attribute__((noreturn));
@@ -459,6 +474,7 @@ static void low_level_init(struct netif *netif)
 
 /* USER CODE BEGIN PHY_POST_CONFIG */
     heth.Instance->MACCR |= ETH_MACCR_DCRS;   /* her ihtimale karşı (bkz. PHY_INIT_DIAG) */
+    Eth_FixRxTail();
     if (PHYLinkState == DP83848_STATUS_AUTONEGO_NOTDONE)
     {
       /* Üretilen kod auto-neg bitmeden link'i 100M/Full varsayıp açar: kapat,
@@ -991,22 +1007,11 @@ void ethernet_link_thread(void* argument)
 void HAL_ETH_RxAllocateCallback(uint8_t **buff)
 {
 /* USER CODE BEGIN HAL ETH RxAllocateCallback */
-
-  struct pbuf_custom *p = LWIP_MEMPOOL_ALLOC(RX_POOL);
-  if (p)
-  {
-    /* Get the buff from the struct pbuf address. */
-    *buff = (uint8_t *)p + offsetof(RxBuff_t, buff);
-    p->custom_free_function = pbuf_free_custom;
-    /* Initialize the struct pbuf.
-    * This must be performed whenever a buffer's allocated because it may be
-    * changed by lwIP or the app, e.g., pbuf_free decrements ref. */
-    pbuf_alloced_custom(PBUF_RAW, 0, PBUF_REF, p, *buff, ETH_RX_BUFFER_SIZE);
-  }
-  else
+  /* DMA tamponları sürücüye aittir (s_rx_seg); lwIP'ye hiç verilmez. */
+  *buff = Eth_RxSegAlloc();
+  if (*buff == NULL)
   {
     RxAllocStatus = RX_ALLOC_ERROR;
-    *buff = NULL;
   }
 /* USER CODE END HAL ETH RxAllocateCallback */
 }
@@ -1014,48 +1019,28 @@ void HAL_ETH_RxAllocateCallback(uint8_t **buff)
 void HAL_ETH_RxLinkCallback(void **pStart, void **pEnd, uint8_t *buff, uint16_t Length)
 {
 /* USER CODE BEGIN HAL ETH RxLinkCallback */
-
-  struct pbuf **ppStart = (struct pbuf **)pStart;
-  struct pbuf **ppEnd = (struct pbuf **)pEnd;
-  struct pbuf *p = NULL;
+  rx_seg_t **ppStart = (rx_seg_t **)pStart;
+  rx_seg_t **ppEnd   = (rx_seg_t **)pEnd;
+  rx_seg_t *seg;
 
   if (buff == NULL)
   {
-    /* Tamponu olmayan descriptor (olmamalı): geçersiz adrese yazıp HardFault
-     * olmasın diye paketi yok say. */
-    g_eth_diag.rx_null_buf++;
+    g_eth_diag.rx_null_buf++;   /* tamponsuz descriptor: yok say */
     return;
   }
 
-  /* Get the struct pbuf from the buff address. */
-  p = (struct pbuf *)(buff - offsetof(RxBuff_t, buff));
-  p->next = NULL;
-  p->tot_len = 0;
-  p->len = Length;
-
-  /* Chain the buffer. */
-  if (!*ppStart)
+  seg = (rx_seg_t *)buff;       /* data[] yapının ilk alanı */
+  seg->next = NULL;
+  seg->len  = Length;
+  if (*ppStart == NULL)
   {
-    /* The first buffer of the packet. */
-    *ppStart = p;
+    *ppStart = seg;
   }
   else
   {
-    /* Chain the buffer to the end of the packet. */
-    (*ppEnd)->next = p;
+    (*ppEnd)->next = seg;
   }
-  *ppEnd  = p;
-
-  /* Update the total length of all the buffers of the chain. Each pbuf in the chain should have its tot_len
-   * set to its own length, plus the length of all the following pbufs in the chain. */
-  for (p = *ppStart; p != NULL; p = p->next)
-  {
-    p->tot_len += Length;
-  }
-
-  /* Invalidate data cache because Rx DMA's writing to physical memory makes it stale. */
-  SCB_InvalidateDCache_by_Addr((uint32_t *)buff, Length);
-
+  *ppEnd = seg;
 /* USER CODE END HAL ETH RxLinkCallback */
 }
 
@@ -1089,6 +1074,46 @@ static bool Eth_IsPingRequest(const struct pbuf *p, const struct netif *netif)
 
 volatile uint32_t g_ping_last_tick;   /* son ping'in geldiği an (FreeRTOS tick) */
 volatile uint32_t g_ping_count;       /* gelen ping sayısı */
+
+static uint8_t *Eth_RxSegAlloc(void)
+{
+  for (uint32_t i = 0U; i < ETH_RX_SEG_CNT; i++)
+  {
+    if (s_rx_seg[i].used == 0U)
+    {
+      s_rx_seg[i].used = 1U;
+      s_rx_seg[i].next = NULL;
+      s_rx_seg[i].len  = 0U;
+      return s_rx_seg[i].data;
+    }
+  }
+  return NULL;
+}
+
+static void Eth_RxSegFreeChain(rx_seg_t *seg)
+{
+  while (seg != NULL)
+  {
+    rx_seg_t *n = seg->next;
+    seg->next = NULL;
+    seg->used = 0U;
+    seg = n;
+  }
+}
+
+/* RX tail pointer: son doldurulan descriptor (ST'nin güncel HAL'indeki düzeltme).
+ * HAL sürücüsü CubeMX tarafından eski sürümle değiştirilse de doğru değer yazılır;
+ * her yazım ayrıca askıya alınmış (RBU) alım DMA'sını yeniden başlatır. */
+static void Eth_FixRxTail(void)
+{
+  uint32_t idx = (ETH_RX_DESC_CNT + heth.RxDescList.RxBuildDescIdx - 1U) % ETH_RX_DESC_CNT;
+  if (heth.gState != HAL_ETH_STATE_STARTED)
+  {
+    return;
+  }
+  __DSB();
+  heth.Instance->DMACRDTPR = (uint32_t)&DMARxDscrTab[idx];
+}
 
 /* Gönderim: üretilen low_level_output'un sağlamlaştırılmış hali.
  *  - ErrorCode birikimlidir: eski bir BUSY biti gerçek bir hatayı (ör. ETH
@@ -1131,6 +1156,10 @@ static err_t Eth_LinkOutput(struct netif *netif, struct pbuf *p)
   TxConfig.pData = p;
 
   pbuf_ref(p);
+
+  /* Gönderimi tamamlanmış paketleri her seferinde geri ver (yalnızca BUSY'de
+   * değil): descriptor'lar dolmaz, BUSY/bekleme yolu neredeyse hiç çalışmaz. */
+  (void)HAL_ETH_ReleaseTxPacket(&heth);
 
   do
   {
@@ -1176,11 +1205,46 @@ static void Eth_InputThread(void *argument)
   {
     if (osSemaphoreAcquire(RxPktSemaphore, TIME_WAITING_FOR_INPUT) == osOK)
     {
-      do
+      for (;;)
       {
+        rx_seg_t *seg = NULL;
+        HAL_StatusTypeDef st = HAL_ERROR;
+
         xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
-        p = low_level_input(netif);
+        if (RxAllocStatus != RX_ALLOC_OK)
+        {
+          RxAllocStatus = RX_ALLOC_OK;   /* tamponlar hemen geri verildiği için tekrar dene */
+        }
+        st = HAL_ETH_ReadData(&heth, (void **)&seg);
+        Eth_FixRxTail();
+        p = NULL;
+        if ((st == HAL_OK) && (seg != NULL))
+        {
+          uint32_t total = 0U;
+          for (rx_seg_t *s2 = seg; s2 != NULL; s2 = s2->next) total += s2->len;
+          if ((total > 0U) && (total <= 0xFFFFU))
+          {
+            p = pbuf_alloc(PBUF_RAW, (u16_t)total, PBUF_POOL);
+            if (p == NULL) p = pbuf_alloc(PBUF_RAW, (u16_t)total, PBUF_RAM);
+            if (p != NULL)
+            {
+              uint32_t off = 0U;
+              for (rx_seg_t *s2 = seg; s2 != NULL; s2 = s2->next)
+              {
+                (void)pbuf_take_at(p, s2->data, (u16_t)s2->len, (u16_t)off);
+                off += s2->len;
+              }
+            }
+          }
+          Eth_RxSegFreeChain(seg);       /* DMA tamponu hemen sürücüye geri */
+          if (p == NULL) g_eth_diag.rx_drop++;
+        }
         xSemaphoreGive(s_rx_mutex);
+
+        if (st != HAL_OK)
+        {
+          break;                         /* hazır çerçeve kalmadı */
+        }
         if (p != NULL)
         {
           g_eth_diag.rx_pkts++;
@@ -1195,7 +1259,7 @@ static void Eth_InputThread(void *argument)
             pbuf_free(p);
           }
         }
-      } while (p != NULL);
+      }
     }
   }
 }
@@ -1242,20 +1306,14 @@ static void Eth_RestartLocked(uint32_t speed, uint32_t duplex)
   }
   memset(&heth.TxDescList, 0, sizeof(heth.TxDescList));
 
-  /* RX descriptor'larına bağlı tamponları havuza geri ver */
+  /* RX: ETH durdu, EthIf kilitli (s_rx_mutex): tüm DMA tamponları boşta */
   for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
   {
-    if (DMARxDscrTab[i].BackupAddr0 != 0U)
-    {
-      struct pbuf_custom *pc =
-          (struct pbuf_custom *)(DMARxDscrTab[i].BackupAddr0 - offsetof(RxBuff_t, buff));
-      LWIP_MEMPOOL_FREE(RX_POOL, pc);
-      DMARxDscrTab[i].BackupAddr0 = 0U;
-    }
+    DMARxDscrTab[i].BackupAddr0 = 0U;
   }
-  if (heth.RxDescList.pRxStart != NULL)
+  for (uint32_t i = 0U; i < ETH_RX_SEG_CNT; i++)
   {
-    pbuf_free((struct pbuf *)heth.RxDescList.pRxStart);   /* yarım kalmış paket */
+    s_rx_seg[i].used = 0U;
   }
   heth.RxDescList.pRxStart = NULL;
   heth.RxDescList.pRxEnd = NULL;
@@ -1286,6 +1344,7 @@ static void Eth_RestartLocked(uint32_t speed, uint32_t duplex)
   MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1, bkz. PHY_INIT_DIAG */
   HAL_ETH_SetMACConfig(&heth, &MACConf);
   HAL_ETH_Start_IT(&heth);
+  Eth_FixRxTail();
   g_eth_diag.restarts++;
 }
 
@@ -1294,7 +1353,7 @@ static void Eth_RestartLocked(uint32_t speed, uint32_t duplex)
  *    yeniden başlıyordu).
  *  - Kablo takılınca ETH temiz şekilde yeniden kurulur (Eth_Restart).
  *  - Tüm netif/ETH işlemleri TCPIP core kilidi altında. */
-#define ETH_RX_STALL_MS   5000U   /* bu süre hiç paket alınmazsa ETH yeniden kurulur */
+#define ETH_RX_STALL_MS   10000U   /* bu süre hiç paket alınmazsa ETH yeniden kurulur */
 
 static void Eth_LinkLoop(struct netif *netif)
 {

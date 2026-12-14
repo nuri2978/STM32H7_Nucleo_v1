@@ -164,6 +164,12 @@ void Fault_Halt(uint32_t type, const char *task)
       g_fault.task[i] = task[i];
     }
   }
+  /* Debugger bağlıysa burada dur: g_fault artık tam dolu (type/pc/lr/cfsr/task).
+   * CubeIDE HardFault girişinde durursa Resume (F8) ile buraya gelinir. */
+  if ((CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk) != 0U)
+  {
+    __BKPT(0);
+  }
   /* Kesmeler kapalı: zamanlama için DWT döngü sayacı */
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
   DWT->LAR = 0xC5ACCE55U;
