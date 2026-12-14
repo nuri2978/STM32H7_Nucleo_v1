@@ -47,6 +47,10 @@ static volatile uint32_t  s_load_pct;
 
 void App_Log(const char *fmt, ...)
 {
+#if !APP_LOG_UART
+  (void)fmt;   /* UART kullanılmıyor: log kapalı (polling gönderim CPU'yu meşgul etmesin) */
+  return;
+#endif
   char buf[192];
   va_list ap;
 
@@ -154,11 +158,17 @@ static void HeartbeatTask(void *argument)
       Led_Toggle(LED_USER);
     }
 
-    /* Her 5 sn'de Ethernet teşhis satırı (link yokken PHY register'larıyla) */
+    Eth_DiagSnapshot();
+
+    /* Link yokken 5 sn'de bir PHY register'larını oku (link varken MDIO'ya
+     * dokunma: link takibi yalnızca EthLink thread'inde) */
     if (++diag_cnt >= 50U)
     {
       diag_cnt = 0U;
-      Eth_LogStatus();
+      if (!link)
+      {
+        Eth_LogStatus();
+      }
     }
     vTaskDelay(pdMS_TO_TICKS(100U));
   }

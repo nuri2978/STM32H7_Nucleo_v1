@@ -59,7 +59,28 @@ typedef struct
   uint32_t tx_err;        /* gönderim hataları */
   uint32_t phy_id1, phy_id2;               /* DP83848: 0x2000 / 0x5C9x */
   uint32_t bmcr, bmsr, physts, rbr, phycr; /* son okunan PHY register'ları */
+
+  /* --- Heartbeat'in her 100 ms'de güncellediği anlık durum --- */
+  uint32_t gstate;        /* heth.gState: 0x23 STARTED, 0x10 READY, 0xE0 ERROR */
+  uint32_t err_code;      /* heth.ErrorCode */
+  uint32_t dmacsr;        /* ETH->DMACSR (DMA kanal durum bitleri) */
+  uint32_t dmadsr;        /* ETH->DMADSR (TX/RX DMA süreç durumu) */
+  uint32_t tx_in_use;     /* HAL'in serbest bırakılmamış TX descriptor sayısı */
+  uint32_t tx_cur;        /* sıradaki TX descriptor */
+  uint32_t tx_rel;        /* sıradaki serbest bırakılacak TX descriptor */
+  uint32_t tx_own_mask;   /* DMA'ya ait (gönderilmeyi bekleyen) TX descriptor'ları, bit/desc */
+  uint32_t rx_own_mask;   /* DMA'ya ait (boş, paket bekleyen) RX descriptor'ları, bit/desc */
+  uint32_t rx_build_cnt;  /* yeniden doldurulmayı bekleyen RX descriptor sayısı */
+  uint32_t rx_alloc_err;  /* 1: RX tampon havuzu tükenmiş */
+  uint32_t tx_busy_cnt;   /* TX descriptor'ları dolu bulunup beklenen olay sayısı */
+  uint32_t tx_drop;       /* descriptor boşalmadığı için atılan paket sayısı */
+  uint32_t tx_waiting;    /* 1: tcpip thread şu an TX descriptor bekliyor */
+  uint32_t link_changes;  /* link UP/DOWN geçiş sayısı */
+  uint32_t link_read_err; /* PHY okuma hatası sayısı (link düşürülmez) */
 } eth_diag_t;
+
+/** Ethernet durumunu g_eth_diag'a kopyalar (MDIO kullanmaz, hızlı). */
+void Eth_DiagSnapshot(void);
 
 extern volatile eth_diag_t g_eth_diag;
 

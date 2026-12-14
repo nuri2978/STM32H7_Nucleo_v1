@@ -478,6 +478,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
   struct pbuf *q = NULL;
   err_t errval = ERR_OK;
   ETH_BufferTypeDef Txbuffer[ETH_TX_DESC_CNT] = {0};
+  uint32_t busy_tries = 0U;
 
   memset(Txbuffer, 0 , ETH_TX_DESC_CNT*sizeof(ETH_BufferTypeDef));
 
@@ -524,9 +525,20 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
       if(HAL_ETH_GetError(&heth) & HAL_ETH_ERROR_BUSY)
       {
         /* Wait for descriptors to become available */
+        g_eth_diag.tx_busy_cnt++;
+        g_eth_diag.tx_waiting = 1U;
         osSemaphoreAcquire(TxPktSemaphore, ETHIF_TX_TIMEOUT);
+        g_eth_diag.tx_waiting = 0U;
         HAL_ETH_ReleaseTxPacket(&heth);
         errval = ERR_BUF;
+        /* Sonsuza kadar bekleme: tcpip thread'i kilitlenirse ARP/ping tamamen
+         * durur. Birkaç denemeden sonra paketi at, ağ çalışmaya devam etsin. */
+        if (++busy_tries >= 3U)
+        {
+          pbuf_free(p);
+          errval = ERR_IF;
+          g_eth_diag.tx_drop++;
+        }
       }
       else
       {
@@ -901,10 +913,17 @@ void ethernet_link_thread(void* argument)
   {
   PHYLinkState = DP83848_GetLinkState(&DP83848);
 
-  if(netif_is_link_up(netif) && (PHYLinkState <= DP83848_STATUS_LINK_DOWN))
+  if (PHYLinkState < 0)
+  {
+    /* MDIO okuma hatası: link'i düşürme (eskiden düşürüyordu ve ETH
+     * gereksiz yere durdurulup yeniden başlatılıyordu) */
+    g_eth_diag.link_read_err++;
+  }
+  else if(netif_is_link_up(netif) && (PHYLinkState == DP83848_STATUS_LINK_DOWN))
   {
     HAL_ETH_Stop_IT(&heth);
     g_eth_diag.link_up = 0U;
+    g_eth_diag.link_changes++;
     LOCK_TCPIP_CORE();
     netif_set_down(netif);
     netif_set_link_down(netif);
@@ -948,6 +967,7 @@ void ethernet_link_thread(void* argument)
       HAL_ETH_SetMACConfig(&heth, &MACConf);
       HAL_ETH_Start_IT(&heth);
       g_eth_diag.link_up = 1U;
+      g_eth_diag.link_changes++;
       g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
       g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
       App_Log("[ETH] Link UP: %s %s\r\n", (speed == ETH_SPEED_100M) ? "100M" : "10M",
@@ -1046,6 +1066,30 @@ void HAL_ETH_TxFreeCallback(uint32_t * buff)
   *         DP83848 register'ları: BMCR(0x00) BMSR(0x01) PHYID(0x02/0x03)
   *         PHYSTS(0x10) RBR(0x17, bit5 = RMII modu) PHYCR(0x19, bit4:0 = adres)
   */
+void Eth_DiagSnapshot(void)
+{
+  uint32_t txo = 0U, rxo = 0U;
+  for (uint32_t i = 0U; i < ETH_TX_DESC_CNT; i++)
+  {
+    if ((DMATxDscrTab[i].DESC3 & ETH_DMATXNDESCRF_OWN) != 0U) txo |= (1UL << i);
+  }
+  for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
+  {
+    if ((DMARxDscrTab[i].DESC3 & ETH_DMARXNDESCRF_OWN) != 0U) rxo |= (1UL << i);
+  }
+  g_eth_diag.gstate       = heth.gState;
+  g_eth_diag.err_code     = heth.ErrorCode;
+  g_eth_diag.dmacsr       = heth.Instance->DMACSR;
+  g_eth_diag.dmadsr       = heth.Instance->DMADSR;
+  g_eth_diag.tx_in_use    = heth.TxDescList.BuffersInUse;
+  g_eth_diag.tx_cur       = heth.TxDescList.CurTxDesc;
+  g_eth_diag.tx_rel       = heth.TxDescList.releaseIndex;
+  g_eth_diag.tx_own_mask  = txo;
+  g_eth_diag.rx_own_mask  = rxo;
+  g_eth_diag.rx_build_cnt = heth.RxDescList.RxBuildDescCnt;
+  g_eth_diag.rx_alloc_err = RxAllocStatus;
+}
+
 void Eth_LogStatus(void)
 {
   uint32_t v = 0;

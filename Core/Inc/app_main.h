@@ -8,6 +8,11 @@
 
 /* 1: web sunucusu (HTTP, port 80), task monitörü ve LoadGen çalışır.
  * 0: yalnızca LwIP + ping (ICMP) + durum LED'i. */
+/* 1: App_Log mesajları UART4'e (PD1, 115200) gönderilir. 0: log kapalı. */
+#ifndef APP_LOG_UART
+#define APP_LOG_UART 0
+#endif
+
 #ifndef APP_ENABLE_WEB
 #define APP_ENABLE_WEB 0
 #endif
