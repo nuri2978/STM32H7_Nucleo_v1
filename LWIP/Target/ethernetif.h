@@ -77,6 +77,7 @@ typedef struct
   uint32_t tx_waiting;    /* 1: tcpip thread şu an TX descriptor bekliyor */
   uint32_t link_changes;  /* link UP/DOWN geçiş sayısı */
   uint32_t link_read_err; /* PHY okuma hatası sayısı (link düşürülmez) */
+  uint32_t restarts;      /* kablo takılınca ETH'nin temiz yeniden başlatılma sayısı */
 } eth_diag_t;
 
 /** Ethernet durumunu g_eth_diag'a kopyalar (MDIO kullanmaz, hızlı). */

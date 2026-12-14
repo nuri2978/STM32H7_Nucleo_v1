@@ -898,9 +898,72 @@ int32_t ETH_PHY_IO_GetTick(void)
   * @param  argument: netif
   * @retval None
   */
-void ethernet_link_thread(void* argument)
+/* Kablo çıkarılıp takılınca ETH'yi temiz başlat.
+ * HAL_ETH_Stop_IT/Start_IT TX descriptor kayıtlarını (PacketAddress,
+ * BuffersInUse) ve RX descriptor'larındaki tamponları sıfırlamaz: yeniden
+ * başlatınca DMA ile HAL'in descriptor sırası kayar, birkaç paketten sonra
+ * gönderim/alım durur. Burada bekleyen her şey serbest bırakılır ve MAC/DMA
+ * HAL_ETH_Init ile (yazılım reset dahil) baştan kurulur.
+ * TCPIP core kilidi tutulurken çağrılmalı (low_level_output aynı anda çalışmasın). */
+static void Eth_Restart(uint32_t speed, uint32_t duplex)
 {
   ETH_MACConfigTypeDef MACConf = {0};
+
+  if (heth.gState == HAL_ETH_STATE_STARTED)
+  {
+    HAL_ETH_Stop_IT(&heth);
+  }
+
+  /* Gönderilmeyi bekleyen TX paketlerini lwIP'ye geri ver */
+  for (uint32_t i = 0U; i < ETH_TX_DESC_CNT; i++)
+  {
+    if (heth.TxDescList.PacketAddress[i] != NULL)
+    {
+      HAL_ETH_TxFreeCallback(heth.TxDescList.PacketAddress[i]);
+      heth.TxDescList.PacketAddress[i] = NULL;
+    }
+  }
+  memset(&heth.TxDescList, 0, sizeof(heth.TxDescList));
+
+  /* RX descriptor'larına bağlı tamponları havuza geri ver */
+  for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
+  {
+    if (DMARxDscrTab[i].BackupAddr0 != 0U)
+    {
+      struct pbuf_custom *pc =
+          (struct pbuf_custom *)(DMARxDscrTab[i].BackupAddr0 - offsetof(RxBuff_t, buff));
+      LWIP_MEMPOOL_FREE(RX_POOL, pc);
+      DMARxDscrTab[i].BackupAddr0 = 0U;
+    }
+  }
+  if (heth.RxDescList.pRxStart != NULL)
+  {
+    pbuf_free((struct pbuf *)heth.RxDescList.pRxStart);   /* yarım kalmış paket */
+  }
+  heth.RxDescList.pRxStart = NULL;
+  heth.RxDescList.pRxEnd = NULL;
+  heth.RxDescList.RxDescCnt = 0U;
+  heth.RxDescList.RxDataLength = 0U;
+  RxAllocStatus = RX_ALLOC_OK;
+
+  /* MAC/DMA yazılım reset + descriptor listeleri (gState READY: MspInit tekrar çağrılmaz) */
+  if (HAL_ETH_Init(&heth) != HAL_OK)
+  {
+    g_eth_diag.mac_init_ok = 0U;
+    return;
+  }
+
+  HAL_ETH_GetMACConfig(&heth, &MACConf);
+  MACConf.DuplexMode = duplex;
+  MACConf.Speed = speed;
+  MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1, bkz. low_level_init */
+  HAL_ETH_SetMACConfig(&heth, &MACConf);
+  HAL_ETH_Start_IT(&heth);
+  g_eth_diag.restarts++;
+}
+
+void ethernet_link_thread(void* argument)
+{
   int32_t PHYLinkState = 0;
   uint32_t linkchanged = 0U, speed = 0U, duplex = 0U;
 
@@ -921,12 +984,12 @@ void ethernet_link_thread(void* argument)
   }
   else if(netif_is_link_up(netif) && (PHYLinkState == DP83848_STATUS_LINK_DOWN))
   {
-    HAL_ETH_Stop_IT(&heth);
     g_eth_diag.link_up = 0U;
     g_eth_diag.link_changes++;
     LOCK_TCPIP_CORE();
     netif_set_down(netif);
     netif_set_link_down(netif);
+    HAL_ETH_Stop_IT(&heth);
     UNLOCK_TCPIP_CORE();
   }
   else if(!netif_is_link_up(netif) && (PHYLinkState > DP83848_STATUS_LINK_DOWN))
@@ -959,13 +1022,6 @@ void ethernet_link_thread(void* argument)
 
     if(linkchanged)
     {
-      /* Get MAC Config MAC */
-      HAL_ETH_GetMACConfig(&heth, &MACConf);
-      MACConf.DuplexMode = duplex;
-      MACConf.Speed = speed;
-      MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1, bkz. low_level_init */
-      HAL_ETH_SetMACConfig(&heth, &MACConf);
-      HAL_ETH_Start_IT(&heth);
       g_eth_diag.link_up = 1U;
       g_eth_diag.link_changes++;
       g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
@@ -973,9 +1029,11 @@ void ethernet_link_thread(void* argument)
       App_Log("[ETH] Link UP: %s %s\r\n", (speed == ETH_SPEED_100M) ? "100M" : "10M",
               (duplex == ETH_FULLDUPLEX_MODE) ? "Full" : "Half");
       LOCK_TCPIP_CORE();
+      Eth_Restart(speed, duplex);
       netif_set_up(netif);
       netif_set_link_up(netif);
       UNLOCK_TCPIP_CORE();
+      linkchanged = 0U;
     }
   }
 
