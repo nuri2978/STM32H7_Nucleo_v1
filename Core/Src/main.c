@@ -260,13 +260,13 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(ETH_NRST_GPIO_Port, ETH_NRST_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOE, ETH_NRST_Pin|PING_OUT_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(MCU_LED_1_GPIO_Port, MCU_LED_1_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : ETH_NRST_Pin */
-  GPIO_InitStruct.Pin = ETH_NRST_Pin;
+  /*Configure GPIO pins : ETH_NRST_Pin PING_OUT_Pin */
+  GPIO_InitStruct.Pin = ETH_NRST_Pin|PING_OUT_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;

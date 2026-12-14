@@ -128,6 +128,7 @@ Yazılımda kullanılan pinler:
 | PB12 / PB13 | ETH_RMII_TXD_0 / TXD_1 | ETH (AF11) |
 | PE1 | ETH_NRST | Çıkış, DP83848 reset |
 | PB14 | MCU_LED_1 | Çıkış, LED |
+| PE4 | PING_OUT | Çıkış: ping (ICMP echo request) gelince HIGH, son ping'den `PING_OUT_HOLD_MS` (1000 ms) sonra LOW. `0` yapılırsa HIGH kalır (`Core/Inc/app_main.h`) |
 | PD1 / PD0 | USB_UART_RX / USB_UART_TX | UART4 TX / RX (log) |
 | PH0 | PH0-OSC_IN | HSE 25 MHz osilatör girişi |
 | PA13 / PA14 / PB3 | MCU_SWDIO / SWCLK / SWO | Debug |
@@ -144,7 +145,7 @@ Yazılımda kullanılan pinler:
 | LwIP | statik IP 169.254.135.170 / 255.255.0.0, PHY sürücüsü DP83848 (`Drivers/BSP/Components/dp83848`, PHY adresi otomatik bulunur) |
 | FreeRTOS | CMSIS_V2, heap 64 KB, `USE_TRACE_FACILITY=1`, `GENERATE_RUN_TIME_STATS=1` |
 | HAL timebase | TIM6 (SysTick FreeRTOS'a bırakıldı) |
-| GPIO | PB14 = MCU_LED_1, PE1 = ETH_NRST (PHY reset, açılışta 10 ms LOW sonra HIGH) |
+| GPIO | PB14 = MCU_LED_1, PE4 = PING_OUT, PE1 = ETH_NRST (PHY reset, açılışta 10 ms LOW sonra HIGH) |
 | UART4 | PD1 = TX, PD0 = RX, 115200 8N1 (USB-UART; şemada USB_UART_RX/TX) |
 
 ### Neden D-Cache kapalı?

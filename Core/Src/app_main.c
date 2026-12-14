@@ -160,6 +160,15 @@ static void HeartbeatTask(void *argument)
 
     Eth_DiagSnapshot();
 
+#if PING_OUT_HOLD_MS > 0
+    /* Son ping'den PING_OUT_HOLD_MS geçtiyse PE4'ü LOW yap */
+    if ((g_ping_count != 0U) &&
+        ((xTaskGetTickCount() - g_ping_last_tick) > pdMS_TO_TICKS(PING_OUT_HOLD_MS)))
+    {
+      PING_OUT_GPIO_Port->BSRR = (uint32_t)PING_OUT_Pin << 16;
+    }
+#endif
+
     /* Link yokken 5 sn'de bir PHY register'larını oku (link varken MDIO'ya
      * dokunma: link takibi yalnızca EthLink thread'inde) */
     if (++diag_cnt >= 50U)

@@ -584,6 +584,26 @@ static struct pbuf * low_level_input(struct netif *netif)
  *
  * @param netif the lwip network interface structure for this ethernetif
  */
+/* Gelen çerçeve bu karta gönderilmiş bir ping (ICMP echo request) mi?
+ * Ethernet(14) + IPv4 + ICMP tip 8, hedef IP = kartın IP'si. */
+static bool Eth_IsPingRequest(const struct pbuf *p, const struct netif *netif)
+{
+  const uint8_t *b = (const uint8_t *)p->payload;
+  uint32_t ihl;
+
+  if (p->len < 14U + 20U + 8U) return false;
+  if (b[12] != 0x08U || b[13] != 0x00U) return false;      /* EtherType IPv4 */
+  if ((b[14] >> 4) != 4U) return false;                     /* IP sürüm 4 */
+  ihl = (uint32_t)(b[14] & 0x0FU) * 4U;
+  if (ihl < 20U || p->len < 14U + ihl + 8U) return false;
+  if (b[23] != 1U) return false;                            /* protokol ICMP */
+  if (memcmp(&b[30], netif_ip4_addr(netif), 4U) != 0) return false;
+  return b[14U + ihl] == 8U;                                /* echo request */
+}
+
+volatile uint32_t g_ping_last_tick;   /* son ping'in geldiği an (FreeRTOS tick) */
+volatile uint32_t g_ping_count;       /* gelen ping sayısı */
+
 void ethernetif_input(void* argument)
 {
   struct pbuf *p = NULL;
@@ -599,6 +619,12 @@ void ethernetif_input(void* argument)
         if (p != NULL)
         {
           g_eth_diag.rx_pkts++;
+          if (Eth_IsPingRequest(p, netif))
+          {
+            g_ping_last_tick = xTaskGetTickCount();
+            g_ping_count++;
+            PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
+          }
           if (netif->input( p, netif) != ERR_OK )
           {
             pbuf_free(p);

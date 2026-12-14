@@ -82,6 +82,10 @@ typedef struct
   uint32_t rx_null_buf;   /* tamponsuz RX descriptor okundu (yok sayıldı) */
 } eth_diag_t;
 
+/** Ping göstergesi (PE4): son ping anı ve sayısı */
+extern volatile uint32_t g_ping_last_tick;
+extern volatile uint32_t g_ping_count;
+
 /** Ethernet durumunu g_eth_diag'a kopyalar (MDIO kullanmaz, hızlı). */
 void Eth_DiagSnapshot(void);
 

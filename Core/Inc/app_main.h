@@ -13,6 +13,12 @@
 #define APP_LOG_UART 0
 #endif
 
+/* Ping (ICMP echo request) gelince PE4 (PING_OUT) HIGH olur.
+ * Son ping'den bu kadar ms sonra tekrar LOW olur; 0: bir kez HIGH olur ve öyle kalır. */
+#ifndef PING_OUT_HOLD_MS
+#define PING_OUT_HOLD_MS 1000U
+#endif
+
 #ifndef APP_ENABLE_WEB
 #define APP_ENABLE_WEB 0
 #endif

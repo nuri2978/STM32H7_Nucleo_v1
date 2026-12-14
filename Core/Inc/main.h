@@ -61,6 +61,8 @@ void Error_Handler(void);
 #define ETH_NRST_GPIO_Port GPIOE
 #define MCU_LED_1_Pin GPIO_PIN_14
 #define MCU_LED_1_GPIO_Port GPIOB
+#define PING_OUT_Pin GPIO_PIN_4
+#define PING_OUT_GPIO_Port GPIOE
 
 /* USER CODE BEGIN Private defines */
 
