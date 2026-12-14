@@ -90,11 +90,26 @@ static void log_ip(void)
   App_Log("[NET] IP: %s  Mask: %s  GW: %s  ->  http://%s/\r\n", ip, mask, gw, ip);
 }
 
+static volatile bool s_led_web;   /* true: LED web'den kontrol ediliyor */
+
+void App_LedWebTakeover(void)
+{
+  s_led_web = true;
+}
+
+/* MCU_LED_1 durum kodları (UART olmadan teşhis için), 100 ms adımlarla:
+ *   2 kısa yanıp sönme + ara : MAC başlatılamadı (PA1 REF_CLK 50 MHz yok?)
+ *   3 kısa yanıp sönme + ara : DP83848 MDIO'dan bulunamadı (MDC/MDIO/ETH_NRST)
+ *   hızlı (5 Hz)             : PHY var, Ethernet link yok (kablo/switch)
+ *   yavaş (1 Hz)             : link var, sistem çalışıyor (ping atılabilir)
+ *   web'den komut gelince    : LED web'e geçer
+ *   sürekli YANIK            : HardFault / stack taşması (sistem durdu) */
 static void HeartbeatTask(void *argument)
 {
   (void)argument;
   bool link_prev = false;
   uint32_t diag_cnt = 0U;
+  uint32_t tick = 0U;
 
   for (;;)
   {
@@ -102,15 +117,26 @@ static void HeartbeatTask(void *argument)
     if (link != link_prev)
     {
       App_Log("[NET] Ethernet link %s\r\n", link ? "UP" : "DOWN");
-      if (link)
-      {
-        log_ip();
-        Led_Set(LED_USER, false);   /* LED artık web'den kontrol edilir */
-      }
+      if (link) log_ip();
+      else      s_led_web = false;   /* link gidince durum göstergesine dön */
       link_prev = link;
     }
 
-    if (!link) Led_Toggle(LED_USER);
+    tick++;
+    if (!g_eth_diag.mac_init_ok || !g_eth_diag.phy_found)
+    {
+      uint32_t n = !g_eth_diag.mac_init_ok ? 2U : 3U;   /* blink sayısı */
+      uint32_t ph = tick % 20U;                         /* 2 sn'lik döngü */
+      Led_Set(LED_USER, (ph < 2U * n) && ((ph & 1U) == 0U));
+    }
+    else if (!link)
+    {
+      Led_Toggle(LED_USER);
+    }
+    else if (!s_led_web && (tick % 5U) == 0U)
+    {
+      Led_Toggle(LED_USER);
+    }
 
     /* Her 5 sn'de Ethernet teşhis satırı (link yokken PHY register'larıyla) */
     if (++diag_cnt >= 50U)

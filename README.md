@@ -3,7 +3,7 @@
 STM32H723VGT6 (LQFP100) tabanlı özel kart için, DP83848 Ethernet PHY üzerinden çalışan bir web arayüzü:
 
 - **Gerçek zamanlı FreeRTOS task izleme**: her task'ın durumu (Running / Ready / Blocked / Suspended), önceliği, **anlık CPU yüzdesi**, boş stack miktarı ve toplam çalışma süresi. Ayrıca toplam CPU yükü, boş heap ve çalışma süresi. Sayfa her 1 sn'de güncellenir (250 ms – 2 s arası seçilebilir).
-- **LED kontrolü**: MCU_LED_1 (PB14). Ethernet link yokken hızlı yanıp söner; link gelince söner ve web sayfasındaki butonla açılıp kapatılır.
+- **LED kontrolü / durum göstergesi**: MCU_LED_1 (PB14) Ethernet durumunu gösterir (aşağıdaki tablo); web sayfasından komut gelince web'e geçer.
 - **Yük üreteci**: sayfadaki kaydırıcıyla düşük öncelikli `LoadGen` task'ına yapay CPU yükü verilir. Böylece CPU dağılımının canlı değiştiğini görebilirsiniz.
 
 Proje **STM32CubeMX** ile yapılandırılır (`STM32H7_Nucleo_v1.ioc`) ve **STM32CubeIDE** ile derlenir.
@@ -163,6 +163,20 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
    - `STM32H723ZGTX_FLASH.ld` içinde `.lwip_sec` bölümü duruyor olmalı. CubeMX mevcut linker script'in üzerine yazmaz; yazarsa bu depodaki hâlini geri alın (`git checkout STM32H723ZGTX_FLASH.ld`).
    - `Core/Src/freertos.c` içinde `App_PreKernelInit();` ve `App_Start();` çağrıları duruyor olmalı.
    - `LWIP/Target/lwipopts.h` en altındaki `USER CODE BEGIN 1` bölümü duruyor olmalı. Kaybolursa derleyici `LWIP_RAM_HEAP_POINTER` uyarısı verir.
+
+## LED durum kodları ve UART'sız teşhis
+
+| MCU_LED_1 | Anlamı |
+|---|---|
+| 2 kısa yanıp sönme + ara | MAC başlatılamadı: PA1'e (ETH_RMII_REF_CLK) 50 MHz saat gelmiyor olabilir |
+| 3 kısa yanıp sönme + ara | DP83848 MDIO üzerinden bulunamadı: MDC (PC1), MDIO (PA2), ETH_NRST (PE1), PHY beslemesi/saati |
+| Hızlı (5 Hz) | PHY var, Ethernet link yok: kablo, switch, RJ45/manyetik |
+| Yavaş (1 Hz) | Link var, sistem çalışıyor: ping atılabilir |
+| Sürekli yanık | HardFault veya stack taşması: sistem durdu |
+
+**Debugger ile (UART gerekmez):** CubeIDE'de *Debug* ile çalıştırın, sonra *Suspend* (⏸) yapın.
+- **Window → Show View → Live Expressions** → `g_eth_diag` ekleyin: `mac_init_ok`, `phy_found`, `phy_addr`, `link_up`, `rx_pkts`, `tx_pkts` ve PHY register'ları (`phy_id1` = 0x2000 olmalı, `rbr` bit5 = 1 → RMII modu).
+- HardFault'ta **Window → Show View → Fault Analyzer** hatanın sebebini ve adresini gösterir.
 
 ## 7. Sorun giderme
 

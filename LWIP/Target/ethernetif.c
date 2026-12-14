@@ -35,12 +35,9 @@
 /* USER CODE BEGIN 0 */
 #include "app_main.h"
 
-/* Teşhis sayaçları (seri logda ve Eth_LogStatus() ile görülür) */
-static volatile uint32_t s_rx_pkts;
-static volatile uint32_t s_tx_pkts;
-static volatile uint32_t s_tx_err;
-static HAL_StatusTypeDef s_eth_init_status = HAL_ERROR;
-static int32_t           s_phy_init_status = -1;
+/* Teşhis bilgisi: debugger'da (Live Expressions) "g_eth_diag" */
+volatile eth_diag_t g_eth_diag;
+static int32_t      s_phy_init_status = -1;
 /* USER CODE END 0 */
 
 /* Private define ------------------------------------------------------------*/
@@ -240,7 +237,7 @@ static void low_level_init(struct netif *netif)
   /* USER CODE END MACADDRESS */
 
   hal_eth_init_status = HAL_ETH_Init(&heth);
-  s_eth_init_status = hal_eth_init_status;
+  g_eth_diag.mac_init_ok = (hal_eth_init_status == HAL_OK) ? 1U : 0U;
   if (hal_eth_init_status != HAL_OK)
   {
     /* En sık sebep: PA1'e (ETH_RMII_REF_CLK) 50 MHz saat gelmiyor; MAC
@@ -318,6 +315,8 @@ static void low_level_init(struct netif *netif)
     netif_set_down(netif);
     return;
   }
+  g_eth_diag.phy_found = 1U;
+  g_eth_diag.phy_addr  = DP83848.DevAddr;
 
 /* USER CODE BEGIN PHY_INIT_DIAG */
   {
@@ -381,6 +380,9 @@ static void low_level_init(struct netif *netif)
     HAL_ETH_Start_IT(&heth);
     netif_set_up(netif);
     netif_set_link_up(netif);
+    g_eth_diag.link_up = 1U;
+    g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
+    g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
 
 /* USER CODE BEGIN PHY_POST_CONFIG */
 
@@ -459,7 +461,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
     if(HAL_ETH_Transmit_IT(&heth, &TxConfig) == HAL_OK)
     {
       errval = ERR_OK;
-      s_tx_pkts++;
+      g_eth_diag.tx_pkts++;
     }
     else
     {
@@ -476,7 +478,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
         /* Other error */
         pbuf_free(p);
         errval =  ERR_IF;
-        s_tx_err++;
+        g_eth_diag.tx_err++;
       }
     }
   }while(errval == ERR_BUF);
@@ -527,7 +529,7 @@ void ethernetif_input(void* argument)
         p = low_level_input( netif );
         if (p != NULL)
         {
-          s_rx_pkts++;
+          g_eth_diag.rx_pkts++;
           if (netif->input( p, netif) != ERR_OK )
           {
             pbuf_free(p);
@@ -849,6 +851,7 @@ void ethernet_link_thread(void* argument)
   if(netif_is_link_up(netif) && (PHYLinkState <= DP83848_STATUS_LINK_DOWN))
   {
     HAL_ETH_Stop_IT(&heth);
+    g_eth_diag.link_up = 0U;
     LOCK_TCPIP_CORE();
     netif_set_down(netif);
     netif_set_link_down(netif);
@@ -890,6 +893,9 @@ void ethernet_link_thread(void* argument)
       MACConf.Speed = speed;
       HAL_ETH_SetMACConfig(&heth, &MACConf);
       HAL_ETH_Start_IT(&heth);
+      g_eth_diag.link_up = 1U;
+      g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
+      g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
       App_Log("[ETH] Link UP: %s %s\r\n", (speed == ETH_SPEED_100M) ? "100M" : "10M",
               (duplex == ETH_FULLDUPLEX_MODE) ? "Full" : "Half");
       LOCK_TCPIP_CORE();
@@ -988,34 +994,34 @@ void HAL_ETH_TxFreeCallback(uint32_t * buff)
   */
 void Eth_LogStatus(void)
 {
-  uint32_t bmcr = 0, bmsr = 0, id1 = 0, id2 = 0, physts = 0, rbr = 0, phycr = 0;
+  uint32_t v = 0;
   uint32_t a = DP83848.DevAddr;
 
-  App_Log("[ETH] MAC init=%s, PHY init=%ld, PHY adres=%lu, rx=%lu tx=%lu txerr=%lu\r\n",
-          (s_eth_init_status == HAL_OK) ? "OK" : "HATA", (long)s_phy_init_status,
-          (unsigned long)a, (unsigned long)s_rx_pkts, (unsigned long)s_tx_pkts,
-          (unsigned long)s_tx_err);
+  if (s_phy_init_status == DP83848_STATUS_OK)
+  {
+    if (ETH_PHY_IO_ReadReg(a, 0x00U, &v) == 0) g_eth_diag.bmcr = v;
+    ETH_PHY_IO_ReadReg(a, 0x01U, &v);   /* link biti latch'li: 2. okuma güncel */
+    if (ETH_PHY_IO_ReadReg(a, 0x01U, &v) == 0) g_eth_diag.bmsr = v;
+    if (ETH_PHY_IO_ReadReg(a, 0x02U, &v) == 0) g_eth_diag.phy_id1 = v;
+    if (ETH_PHY_IO_ReadReg(a, 0x03U, &v) == 0) g_eth_diag.phy_id2 = v;
+    if (ETH_PHY_IO_ReadReg(a, 0x10U, &v) == 0) g_eth_diag.physts = v;
+    if (ETH_PHY_IO_ReadReg(a, 0x17U, &v) == 0) g_eth_diag.rbr = v;
+    if (ETH_PHY_IO_ReadReg(a, 0x19U, &v) == 0) g_eth_diag.phycr = v;
+  }
 
-  if (s_phy_init_status != DP83848_STATUS_OK) return;
-
-  ETH_PHY_IO_ReadReg(a, 0x00U, &bmcr);
-  ETH_PHY_IO_ReadReg(a, 0x01U, &bmsr);
-  ETH_PHY_IO_ReadReg(a, 0x01U, &bmsr);   /* link biti latch'li: 2. okuma güncel */
-  ETH_PHY_IO_ReadReg(a, 0x02U, &id1);
-  ETH_PHY_IO_ReadReg(a, 0x03U, &id2);
-  ETH_PHY_IO_ReadReg(a, 0x10U, &physts);
-  ETH_PHY_IO_ReadReg(a, 0x17U, &rbr);
-  ETH_PHY_IO_ReadReg(a, 0x19U, &phycr);
-
-  App_Log("[ETH] PHYID=%04lx:%04lx (DP83848: 2000:5C9x) BMCR=%04lx BMSR=%04lx PHYSTS=%04lx RBR=%04lx PHYCR=%04lx\r\n",
-          (unsigned long)id1, (unsigned long)id2, (unsigned long)bmcr, (unsigned long)bmsr,
-          (unsigned long)physts, (unsigned long)rbr, (unsigned long)phycr);
-  App_Log("[ETH] link=%s autoneg=%s RMII=%s %s %s\r\n",
-          (bmsr & 0x0004U) ? "UP" : "DOWN",
-          (bmsr & 0x0020U) ? "tamam" : "bekliyor",
-          (rbr & 0x0020U) ? "EVET" : "HAYIR (strap MII!)",
-          (physts & 0x0002U) ? "10M" : "100M",
-          (physts & 0x0004U) ? "Full" : "Half");
+  App_Log("[ETH] MAC=%s PHY=%s adr=%lu link=%s rx=%lu tx=%lu txerr=%lu\r\n",
+          g_eth_diag.mac_init_ok ? "OK" : "HATA", g_eth_diag.phy_found ? "OK" : "YOK",
+          (unsigned long)g_eth_diag.phy_addr, g_eth_diag.link_up ? "UP" : "DOWN",
+          (unsigned long)g_eth_diag.rx_pkts, (unsigned long)g_eth_diag.tx_pkts,
+          (unsigned long)g_eth_diag.tx_err);
+  if (g_eth_diag.phy_found)
+  {
+    App_Log("[ETH] PHYID=%04lx:%04lx BMCR=%04lx BMSR=%04lx PHYSTS=%04lx RBR=%04lx PHYCR=%04lx\r\n",
+            (unsigned long)g_eth_diag.phy_id1, (unsigned long)g_eth_diag.phy_id2,
+            (unsigned long)g_eth_diag.bmcr, (unsigned long)g_eth_diag.bmsr,
+            (unsigned long)g_eth_diag.physts, (unsigned long)g_eth_diag.rbr,
+            (unsigned long)g_eth_diag.phycr);
+  }
 }
 
 /* USER CODE END 8 */

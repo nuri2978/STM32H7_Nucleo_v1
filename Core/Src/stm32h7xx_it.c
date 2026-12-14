@@ -66,6 +66,7 @@ static void Fault_PutHex(const char *name, uint32_t v)
 void Fault_Report(uint32_t *sp, uint32_t exc_lr) __attribute__((used));
 void Fault_Report(uint32_t *sp, uint32_t exc_lr)
 {
+  MCU_LED_1_GPIO_Port->BSRR = MCU_LED_1_Pin;   /* LED sürekli yanık = fault */
   Fault_Puts("\r\n[FAULT] HardFault  ");
   Fault_PutHex("PC", sp[6]);
   Fault_PutHex("LR", sp[5]);

@@ -40,7 +40,26 @@ u32_t sys_jiffies(void);
 u32_t sys_now(void);
 
 /* USER CODE BEGIN 1 */
-/** Ethernet/PHY durumunu ve paket sayaçlarını seri loga yazar. */
+/** Ethernet teşhis bilgisi. UART olmadan da CubeIDE debug oturumunda
+ *  Window > Show View > Live Expressions'a "g_eth_diag" yazarak izlenebilir. */
+typedef struct
+{
+  uint32_t mac_init_ok;   /* 1: HAL_ETH_Init başarılı (0 ise PA1'e 50 MHz REF_CLK gelmiyor olabilir) */
+  uint32_t phy_found;     /* 1: DP83848 MDIO üzerinden bulundu */
+  uint32_t phy_addr;      /* bulunan PHY adresi */
+  uint32_t link_up;       /* 1: PHY link var ve MAC başlatıldı */
+  uint32_t speed_100m;    /* 1: 100 Mbit, 0: 10 Mbit */
+  uint32_t full_duplex;   /* 1: full duplex */
+  uint32_t rx_pkts;       /* alınan Ethernet paketleri */
+  uint32_t tx_pkts;       /* gönderilen Ethernet paketleri */
+  uint32_t tx_err;        /* gönderim hataları */
+  uint32_t phy_id1, phy_id2;               /* DP83848: 0x2000 / 0x5C9x */
+  uint32_t bmcr, bmsr, physts, rbr, phycr; /* son okunan PHY register'ları */
+} eth_diag_t;
+
+extern volatile eth_diag_t g_eth_diag;
+
+/** PHY register'larını g_eth_diag'a okur ve seri loga yazar (UART bağlıysa). */
 void Eth_LogStatus(void);
 /* USER CODE END 1 */
 #endif

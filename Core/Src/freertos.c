@@ -149,6 +149,7 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
   (void)xTask;
   taskDISABLE_INTERRUPTS();
+  MCU_LED_1_GPIO_Port->BSRR = MCU_LED_1_Pin;   /* LED sürekli yanık = fault */
   Fault_Puts("\r\n[FAULT] Stack tasmasi: ");
   Fault_Puts((const char *)pcTaskName);
   Fault_Puts("\r\n");

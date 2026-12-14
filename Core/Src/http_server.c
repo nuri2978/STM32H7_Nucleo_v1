@@ -219,6 +219,7 @@ static void handle_led(struct netconn *conn, const char *query)
     return;
   }
 
+  App_LedWebTakeover();
   if (strcmp(st_s, "on") == 0 || strcmp(st_s, "1") == 0)        Led_Set(led, true);
   else if (strcmp(st_s, "off") == 0 || strcmp(st_s, "0") == 0)  Led_Set(led, false);
   else if (strcmp(st_s, "toggle") == 0)                         Led_Toggle(led);

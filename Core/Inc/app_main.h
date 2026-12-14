@@ -23,6 +23,9 @@ void App_Start(void);
 /** ST-LINK sanal COM portuna (USART3, 115200 8N1) printf benzeri log. */
 void App_Log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+/** Web'den LED komutu gelince çağrılır: LED durum göstergesi olmayı bırakır. */
+void App_LedWebTakeover(void);
+
 /** LoadGen task'ının yapay CPU yükü (%0..%90). */
 void     App_SetLoad(uint32_t percent);
 uint32_t App_GetLoad(void);
