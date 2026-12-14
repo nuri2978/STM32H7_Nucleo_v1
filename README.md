@@ -34,8 +34,10 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 | `Core/Startup`, `Core/Src`, `Core/Inc` | Startup, `main.c`, kesmeler, MSP, `FreeRTOSConfig.h`, `stm32h7xx_hal_conf.h` ve uygulama kodu |
 
 1. **Projeyi CubeIDE'ye alın**
-   - STM32CubeIDE → **File → Import → General → Existing Projects into Workspace** → *Next*.
-   - *Select root directory* olarak bu klasörü seçin; `STM32H7_Nucleo_v1` projesi listelenir → *Finish*.
+   - Depoyu indirin (`git clone` veya **Code → Download ZIP**). ZIP indirdiyseniz **önce tamamen dışarı çıkarın**.
+   - STM32CubeIDE'yi açarken **workspace olarak bu proje klasörünü DEĞİL**, boş veya başka bir klasörü seçin (ör. `C:\STM32\workspace`).
+   - **File → Import → General → Existing Projects into Workspace** → *Next*.
+   - *Select root directory* → **Browse** ile `.project` dosyasının bulunduğu klasörü seçin (ZIP'ten çıkan `STM32H7_Nucleo_v1-main` klasörünün içi). *Projects* listesinde `STM32H7_Nucleo_v1` işaretli görünmelidir → *Finish*.
 2. **Derleyin**: proje üzerinde sağ tık → **Build Project** (Ctrl+B / çekiç simgesi). Debug ve Release yapılandırmaları hazırdır.
 3. **Yükleyin**: **Run → Debug As → STM32 C/C++ Application** (ST-LINK). İlk seferde açılan debug ayar penceresinde varsayılanlarla *OK* deyin.
 
@@ -144,6 +146,9 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 
 | Belirti | Olası sebep / çözüm |
 |---|---|
+| Import'ta *Projects* listesi boş / Project Explorer boş | Yanlış klasör seçildi: `.project` dosyasının olduğu klasörü seçin. ZIP'i önce dışarı çıkarın. Workspace klasörü proje klasörüyle aynı olmamalı |
+| "Some projects cannot be imported because they already exist in the workspace" | Aynı isimde proje zaten var: Project Explorer'da silin (*Delete contents on disk* KAPALI) ve yeniden import edin |
+| Project Explorer'da proje var ama görünmüyor | Project Explorer → ⋮ menüsü → *Filters and Customization* → filtreleri kontrol edin; *Window → Show View → Project Explorer* ile yeniden açın |
 | Ping yok, LD3 hızlı yanıp sönüyor | Ethernet link yok: kablo/switch, Platform Settings'te PHY = LAN8742 |
 | Link var ama ping yok | IP/subnet uyumsuz; bilgisayarın IP'sini 192.168.1.x yapın |
 | Açılışta HardFault | `lwipopts.h` USER CODE 1 bölümü kayıp (`LWIP_RAM_HEAP_POINTER`) veya linker'da `.lwip_sec` yok |
