@@ -176,6 +176,9 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 | 1.5 sn yanık + 1 kısa sönme (tekrarlı) | HardFault: `g_fault` (pc, lr, cfsr, task) |
 | 1.5 sn yanık + 2 kısa sönme (tekrarlı) | Stack taşması: `g_fault.task` taşan task |
 | 1.5 sn yanık + 3 kısa sönme (tekrarlı) | configASSERT / Error_Handler: `g_fault.line`, `g_fault.task` |
+| 1 kısa flaş + 2 sn sönük (tekrarlı) | Kilitlenme: kesme fırtınası. `g_hang.active_irq` (61 = ETH), `g_hang.eth_irq_per_s` |
+| 2 kısa flaş + 2 sn sönük | Kilitlenme: bir task işlemciyi bırakmıyor veya Heartbeat bloklandı. `g_hang.task` |
+| 3 kısa flaş + 2 sn sönük | Kilitlenme: açılış tamamlanmadı. `g_hang.boot_stage` |
 | Hiç değişmeden sürekli yanık veya sönük | Sistem kilitlendi: `g_boot_stage` nerede kaldığını gösterir (1 RTOS başlıyor, 11 REF_CLK testi, 12 HAL_ETH_Init içinde, 13 init döndü, 14 PHY init, 20 LwIP bitti, 30 task'lar başladı, 40 Heartbeat çalışıyor); `g_heartbeat_cnt` artmıyorsa Heartbeat çalışmıyor |
 
 **Debugger ile (UART gerekmez):** CubeIDE'de *Debug* ile çalıştırın, sonra *Suspend* (⏸) yapın.

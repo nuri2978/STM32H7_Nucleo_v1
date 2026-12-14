@@ -35,6 +35,79 @@ extern TIM_HandleTypeDef htim6;
 volatile fault_info_t g_fault;
 volatile uint32_t g_boot_stage;
 volatile uint32_t g_heartbeat_cnt;
+volatile hang_info_t g_hang;
+volatile uint32_t g_eth_irq_cnt;
+
+/* TIM6 öncelik 0'da çalışır: FreeRTOS kritik bölgeleri ve ETH kesmesi (5)
+ * onu durduramaz. Heartbeat task'ı 3 sn sayaç artırmazsa sistemi "kilitli"
+ * sayar ve LED'i kendisi sürer:
+ *   N kısa flaş + 1.5 sn sönük  (N=1 kesme fırtınası, 2 task kilidi, 3 açılış bitmedi) */
+void Hang_Check(void)
+{
+  static uint32_t last_cnt, stall_ms, ms, sec_ms, irq_last;
+
+  ms++;
+  if (++sec_ms >= 1000U)
+  {
+    sec_ms = 0U;
+    g_hang.eth_irq_per_s = g_eth_irq_cnt - irq_last;
+    irq_last = g_eth_irq_cnt;
+  }
+
+  if (g_hang.hung == 0U)
+  {
+    if (g_heartbeat_cnt != last_cnt)
+    {
+      last_cnt = g_heartbeat_cnt;
+      stall_ms = 0U;
+      return;
+    }
+    if (++stall_ms < 3000U)
+    {
+      return;
+    }
+    /* --- kilitlenme yakalandı: durumu kaydet --- */
+    g_hang.boot_stage = g_boot_stage;
+    g_hang.active_irq = -1;
+    for (int32_t n = 0; n < 160; n++)
+    {
+      if ((n != (int32_t)TIM6_DAC_IRQn) && (NVIC_GetActive((IRQn_Type)n) != 0U))
+      {
+        g_hang.active_irq = n;
+        break;
+      }
+    }
+    if (g_boot_stage < 40U && g_heartbeat_cnt == 0U)
+    {
+      g_hang.kind = 3U;
+    }
+    else if (g_hang.active_irq >= 0 || (SCB->ICSR & SCB_ICSR_RETTOBASE_Msk) == 0U)
+    {
+      g_hang.kind = 1U;
+    }
+    else
+    {
+      g_hang.kind = 2U;
+    }
+    if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
+    {
+      const char *t = pcTaskGetName(NULL);
+      for (uint32_t i = 0U; i < sizeof(g_hang.task) - 1U && t[i] != '\0'; i++)
+      {
+        g_hang.task[i] = t[i];
+      }
+    }
+    g_hang.hung = 1U;
+    ms = 0U;
+  }
+
+  /* LED deseni: kind adet 150 ms flaş, ardından sönük, 2.5 sn döngü */
+  {
+    uint32_t ph = ms % 2500U;
+    uint32_t on = (ph < g_hang.kind * 300U) && ((ph % 300U) < 150U);
+    MCU_LED_1_GPIO_Port->BSRR = on ? MCU_LED_1_Pin : ((uint32_t)MCU_LED_1_Pin << 16);
+  }
+}
 
 /* ---- Fault raporlama (UART4, polling, printf/HAL kullanmaz) ------------- */
 void Fault_Puts(const char *s)
@@ -70,6 +143,12 @@ static void Fault_DelayMs(uint32_t ms)
 {
   uint32_t start = DWT->CYCCNT;
   uint32_t cyc = ms * (SystemCoreClock / 1000U);
+  if (DWT->CYCCNT == start)
+  {
+    /* Döngü sayacı çalışmıyor: kaba yazılım gecikmesi */
+    for (volatile uint32_t i = 0U; i < ms * 40000U; i++) { }
+    return;
+  }
   while ((DWT->CYCCNT - start) < cyc) { }
 }
 
@@ -267,6 +346,7 @@ void TIM6_DAC_IRQHandler(void)
 void ETH_IRQHandler(void)
 {
   /* USER CODE BEGIN ETH_IRQn 0 */
+  g_eth_irq_cnt++;
 
   /* USER CODE END ETH_IRQn 0 */
   HAL_ETH_IRQHandler(&heth);

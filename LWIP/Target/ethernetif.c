@@ -29,6 +29,10 @@
 #include "dp83848.h"
 #include <string.h>
 #include "cmsis_os.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
+#include <stdbool.h>
 #include "lwip/tcpip.h"
 
 /* Within 'USER CODE' section, code will be kept by default at each generation */
@@ -157,7 +161,19 @@ dp83848_IOCtx_t  DP83848_IOCtx = {ETH_PHY_IO_Init,
                                   ETH_PHY_IO_GetTick};
 
 /* USER CODE BEGIN 3 */
+/* MDIO erişimi tek seferde bir task: EthLink thread'i ile Heartbeat'in
+ * Eth_LogStatus'u aynı anda PHY okursa sonuçlar karışır (sahte link düşmesi). */
+static SemaphoreHandle_t s_mdio_mutex;
 
+static bool mdio_lock(void)
+{
+  if ((s_mdio_mutex != NULL) && (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING))
+  {
+    xSemaphoreTake(s_mdio_mutex, portMAX_DELAY);
+    return true;
+  }
+  return false;
+}
 /* USER CODE END 3 */
 
 /* Private functions ---------------------------------------------------------*/
@@ -240,6 +256,7 @@ static void low_level_init(struct netif *netif)
      * HAL_ETH_MspInit pini tekrar ETH alternatif fonksiyonuna alır. */
     GPIO_InitTypeDef gi = {0};
     g_boot_stage = 11U;   /* low_level_init: REF_CLK testi */
+    if (s_mdio_mutex == NULL) s_mdio_mutex = xSemaphoreCreateMutex();
     uint32_t prev, cur, toggles = 0U;
     __HAL_RCC_GPIOA_CLK_ENABLE();
     gi.Pin = GPIO_PIN_1;
@@ -820,12 +837,11 @@ int32_t ETH_PHY_IO_DeInit (void)
   */
 int32_t ETH_PHY_IO_ReadReg(uint32_t DevAddr, uint32_t RegAddr, uint32_t *pRegVal)
 {
-  if(HAL_ETH_ReadPHYRegister(&heth, DevAddr, RegAddr, pRegVal) != HAL_OK)
-  {
-    return -1;
-  }
+  bool locked = mdio_lock();
+  HAL_StatusTypeDef st = HAL_ETH_ReadPHYRegister(&heth, DevAddr, RegAddr, pRegVal);
+  if (locked) xSemaphoreGive(s_mdio_mutex);
 
-  return 0;
+  return (st == HAL_OK) ? 0 : -1;
 }
 
 /**
@@ -837,12 +853,11 @@ int32_t ETH_PHY_IO_ReadReg(uint32_t DevAddr, uint32_t RegAddr, uint32_t *pRegVal
   */
 int32_t ETH_PHY_IO_WriteReg(uint32_t DevAddr, uint32_t RegAddr, uint32_t RegVal)
 {
-  if(HAL_ETH_WritePHYRegister(&heth, DevAddr, RegAddr, RegVal) != HAL_OK)
-  {
-    return -1;
-  }
+  bool locked = mdio_lock();
+  HAL_StatusTypeDef st = HAL_ETH_WritePHYRegister(&heth, DevAddr, RegAddr, RegVal);
+  if (locked) xSemaphoreGive(s_mdio_mutex);
 
-  return 0;
+  return (st == HAL_OK) ? 0 : -1;
 }
 
 /**

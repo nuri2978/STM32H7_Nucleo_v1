@@ -61,6 +61,21 @@ extern volatile uint32_t g_heartbeat_cnt;
 /* Hata kaydeder, LED'i hata desenine sokar, asla dönmez.
  * Desen (1.5 sn yanık + N kısa sönme): N=1 HardFault, 2 stack taşması, 3 assert/Error_Handler */
 void Fault_Halt(uint32_t type, const char *task) __attribute__((noreturn));
+
+/* Kilitlenme bekçisi: Heartbeat 3 sn ilerlemezse ne olduğunu kaydeder */
+typedef struct
+{
+  uint32_t hung;        /* 1: kilitlenme yakalandı */
+  uint32_t kind;        /* 1 kesme fırtınası, 2 bir task CPU'yu bırakmıyor/Heartbeat bloklu, 3 açılış bitmedi */
+  int32_t  active_irq;  /* kind=1: sürekli aktif olan kesme numarası (61 = ETH) */
+  uint32_t boot_stage;  /* yakalandığı andaki g_boot_stage */
+  uint32_t eth_irq_per_s; /* son 1 sn'deki ETH kesme sayısı */
+  char     task[16];    /* kind=2: çalışmakta olan task */
+} hang_info_t;
+extern volatile hang_info_t g_hang;
+extern volatile uint32_t g_eth_irq_cnt;
+/* TIM6 (öncelik 0, RTOS'tan bağımsız) kesmesinden her 1 ms çağrılır */
+void Hang_Check(void);
 /* USER CODE END EFP */
 
 #ifdef __cplusplus
