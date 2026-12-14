@@ -150,10 +150,7 @@ static void send_error(struct netconn *conn, const char *status, const char *msg
 
 static void json_leds(jbuf_t *jb)
 {
-  jb_printf(jb, "\"leds\":[%d,%d,%d]",
-            Led_Get(LED_GREEN) ? 1 : 0,
-            Led_Get(LED_YELLOW) ? 1 : 0,
-            Led_Get(LED_RED) ? 1 : 0);
+  jb_printf(jb, "\"leds\":[%d]", Led_Get(LED_USER) ? 1 : 0);
 }
 
 static void build_status_json(jbuf_t *jb)
@@ -215,11 +212,10 @@ static void handle_led(struct netconn *conn, const char *query)
 
   int id = atoi(id_s);
   led_id_t led;
-  if (id == 1)      led = LED_GREEN;
-  else if (id == 2) led = LED_YELLOW;
+  if (id == 1)      led = LED_USER;
   else
   {
-    send_error(conn, "400 Bad Request", "Sadece LD1 (id=1) ve LD2 (id=2) kontrol edilebilir");
+    send_error(conn, "400 Bad Request", "Sadece MCU_LED_1 (id=1) kontrol edilebilir");
     return;
   }
 

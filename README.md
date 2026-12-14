@@ -1,9 +1,9 @@
-# NUCLEO-H723ZG · FreeRTOS + LwIP Web Paneli
+# STM32H723VG · FreeRTOS + LwIP Web Paneli (DP83848)
 
-STM32H723ZG Nucleo kartı için Ethernet üzerinden çalışan bir web arayüzü:
+STM32H723VGT6 (LQFP100) tabanlı özel kart için, DP83848 Ethernet PHY üzerinden çalışan bir web arayüzü:
 
 - **Gerçek zamanlı FreeRTOS task izleme**: her task'ın durumu (Running / Ready / Blocked / Suspended), önceliği, **anlık CPU yüzdesi**, boş stack miktarı ve toplam çalışma süresi. Ayrıca toplam CPU yükü, boş heap ve çalışma süresi. Sayfa her 1 sn'de güncellenir (250 ms – 2 s arası seçilebilir).
-- **LED kontrolü**: LD1 (yeşil, PB0) ve LD2 (sarı, PE1) web sayfasındaki butonlarla açılıp kapatılır. LD3 (kırmızı, PB14) Heartbeat task'ı tarafından yakılıp söndürülür (link yoksa hızlı yanıp söner).
+- **LED kontrolü**: MCU_LED_1 (PB14). Ethernet link yokken hızlı yanıp söner; link gelince söner ve web sayfasındaki butonla açılıp kapatılır.
 - **Yük üreteci**: sayfadaki kaydırıcıyla düşük öncelikli `LoadGen` task'ına yapay CPU yükü verilir. Böylece CPU dağılımının canlı değiştiğini görebilirsiniz.
 
 Proje **STM32CubeMX** ile yapılandırılır (`STM32H7_Nucleo_v1.ioc`) ve **STM32CubeIDE** ile derlenir.
@@ -15,7 +15,7 @@ Proje **STM32CubeMX** ile yapılandırılır (`STM32H7_Nucleo_v1.ioc`) ve **STM3
 | Araç | Sürüm |
 |---|---|
 | STM32CubeIDE | 1.14 veya üstü |
-| Donanım | NUCLEO-H723ZG, Ethernet kablosu, USB (ST-LINK) kablosu |
+| Donanım | STM32H723VGT6 kart (DP83848 PHY), ST-LINK (SWD), USB-UART bağlantısı, Ethernet kablosu |
 
 STM32CubeMX veya firmware paketi indirmeniz **gerekmez**: tüm kütüphaneler depoda hazırdır.
 
@@ -51,7 +51,7 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
    - Bilgisayarınız farklı bir ağdaysa (ör. doğrudan kabloyla bağlıysanız) bilgisayarın IP'sini `192.168.1.x` olarak ayarlayın.
    - IP'yi değiştirmek için: CubeMX → *Middleware → LWIP → General Settings* → `IP_ADDRESS`, `NETMASK_ADDRESS`, `GATEWAY_ADDRESS` (veya `LWIP_DHCP = Enabled`).
 3. Tarayıcıdan **http://192.168.1.100/** adresini açın.
-4. İsteğe bağlı: ST-LINK sanal COM portunu (**USART3, 115200 8N1**) bir seri terminalle açarsanız açılış mesajlarını, IP adresini, link durumunu ve LED komutlarını görürsünüz.
+4. İsteğe bağlı: kartın USB-UART portunu (**UART4: PD1 = TX, PD0 = RX, 115200 8N1**) bir seri terminalle açarsanız açılış mesajlarını, IP adresini, link durumunu ve LED komutlarını görürsünüz.
 
 ### HTTP API
 
@@ -59,7 +59,7 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 |---|---|---|
 | GET | `/` | Web arayüzü |
 | GET | `/api/status` | Sistem, LED ve task durumu (JSON) |
-| POST | `/api/led?id=1&state=toggle` | `id`: 1 = LD1, 2 = LD2 · `state`: `on`, `off`, `toggle` |
+| POST | `/api/led?id=1&state=toggle` | `id`: 1 = MCU_LED_1 · `state`: `on`, `off`, `toggle` |
 | POST | `/api/load?value=30` | LoadGen yükü, %0–90 |
 
 Örnek: `curl -X POST "http://192.168.1.100/api/led?id=2&state=on"`
@@ -70,11 +70,11 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
                       ┌──────────────────────────── FreeRTOS ───────────────────────────┐
  Tarayıcı ──HTTP──▶   │ HttpServer (netconn, port 80) ──▶ Monitor_GetSnapshot() ──▶ JSON │
  (1 sn polling)       │        │                                   ▲                    │
-                      │        ├──▶ Led_Set/Toggle (LD1, LD2)      │ her 1 sn            │
+                      │        ├──▶ Led_Set/Toggle (MCU_LED_1)     │ her 1 sn            │
                       │        └──▶ App_SetLoad ──▶ LoadGen        Monitor task          │
                       │                                (uxTaskGetSystemState + DWT)      │
-                      │ tcpip_thread / EthIf / EthLink (LwIP + LAN8742 PHY, RMII)        │
-                      │ Heartbeat (LD3)   defaultTask (MX_LWIP_Init → App_Start)          │
+                      │ tcpip_thread / EthIf / EthLink (LwIP + DP83848 PHY, RMII)        │
+                      │ Heartbeat (LED)   defaultTask (MX_LWIP_Init → App_Start)          │
                       └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -85,7 +85,7 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 | `Monitor` | AboveNormal (32) | Her 1 sn'de task istatistiklerini örnekler |
 | `HttpServer` | Normal (24) | Web sunucusu |
 | `defaultTask` | Normal (24) | LwIP'i başlatır, uygulama task'larını oluşturur |
-| `Heartbeat` | BelowNormal (16) | LD3'ü yakıp söndürür, link değişimini loglar |
+| `Heartbeat` | BelowNormal (16) | Link yokken MCU_LED_1'i yakıp söndürür, link değişimini loglar |
 | `LoadGen` | Low (8) | Ayarlanabilir yapay CPU yükü |
 
 **CPU yüzdesi nasıl hesaplanıyor?** FreeRTOS run-time stats sayacı olarak Cortex-M7 **DWT çevrim sayacı** (`DWT->CYCCNT`) kullanılır, ek bir timer gerekmez. Monitor task'ı her saniye `uxTaskGetSystemState()` çağırır ve iki örnek arasındaki farktan task başına **anlık** CPU kullanımını hesaplar (açılıştan beri ortalama değil). Toplam CPU yükü `100 − IDLE%` olarak gösterilir.
@@ -95,34 +95,55 @@ Depo, derlemeye hazır tam bir STM32CubeIDE projesidir. Gereken her şey içinde
 | Dosya | İçerik |
 |---|---|
 | `.project`, `.cproject` | STM32CubeIDE proje dosyaları (Debug/Release, STM32H723ZGTx, FPU fpv5-d16 hard) |
-| `STM32H7_Nucleo_v1.ioc` | CubeMX yapılandırması (pinler, saat, ETH, FreeRTOS, LwIP, USART3) |
+| `STM32H7_Nucleo_v1.ioc` | CubeMX yapılandırması (pinler, saat, ETH, FreeRTOS, LwIP, UART4) |
 | `STM32H723ZGTX_FLASH.ld` | Linker script; Ethernet DMA bölümleri (`.lwip_sec`) eklenmiş |
 | `Core/Src/app_main.c` | Uygulama başlangıcı, UART log, Heartbeat ve LoadGen task'ları |
 | `Core/Src/task_monitor.c` | Run-time stats sayacı (DWT) ve task örnekleyici |
 | `Core/Src/http_server.c` | HTTP sunucusu ve JSON API |
-| `Core/Src/led_control.c` | LD1/LD2/LD3 sürücüsü |
+| `Core/Src/led_control.c` | MCU_LED_1 sürücüsü |
 | `Core/Src/web_page.c` | Gömülü HTML (**otomatik üretilir**) |
 | `web/index.html` | Web arayüzünün kaynağı |
 | `tools/html2c.py` | `web/index.html` → `Core/Src/web_page.c` dönüştürücü |
 | `Core/Src/freertos.c` | CubeMX dosyası; `USER CODE` bölümlerinde uygulama çağrıları var |
 | `LWIP/Target/lwipopts.h` | CubeMX dosyası; `USER CODE 1` bölümünde H723'e özel LwIP ayarları var |
-| `LWIP/Target/ethernetif.c` | ETH sürücüsü ↔ LwIP bağlantısı, LAN8742 link takibi (`EthIf`, `EthLink` task'ları) |
-| `Core/Src/main.c` | Saat (400 MHz), MPU, GPIO, USART3 başlatma (CubeMX biçiminde) |
+| `LWIP/Target/ethernetif.c` | ETH sürücüsü ↔ LwIP bağlantısı, DP83848 link takibi (`EthIf`, `EthLink` task'ları) |
+| `Core/Src/main.c` | Saat (400 MHz), MPU, GPIO, UART4 başlatma, PHY reset (CubeMX biçiminde) |
 
 **Web sayfasını değiştirmek için:** `web/index.html`'i düzenleyin, `python3 tools/html2c.py` komutunu çalıştırın ve projeyi yeniden derleyin.
+
+## Kart pin özeti (şemaya göre)
+
+Yazılımda kullanılan pinler:
+
+| Pin | Şema adı | Kullanım |
+|---|---|---|
+| PA1 | ETH_RMII_REF_CLK | ETH (AF11) |
+| PA2 | ETH_RMII_MDIO | ETH (AF11) |
+| PA7 | ETH_RMII_CRS_DV | ETH (AF11) |
+| PC1 | ETH_RMII_MDC | ETH (AF11) |
+| PC4 / PC5 | ETH_RMII_RXD_0 / RXD_1 | ETH (AF11) |
+| PB11 | ETH_RMII_TX_EN | ETH (AF11) |
+| PB12 / PB13 | ETH_RMII_TXD_0 / TXD_1 | ETH (AF11) |
+| PE1 | ETH_NRST | Çıkış, DP83848 reset |
+| PB14 | MCU_LED_1 | Çıkış, LED |
+| PD1 / PD0 | USB_UART_RX / USB_UART_TX | UART4 TX / RX (log) |
+| PH0 | PH0-OSC_IN | HSE 25 MHz osilatör girişi |
+| PA13 / PA14 / PB3 | MCU_SWDIO / SWCLK / SWO | Debug |
+
+Şemadaki diğer bağlantılar (QSPI, SPI EEPROM, I2C, USART2 `SERIAL_OUT/IN`, güç enable/izleme pinleri `-12VEN`, `5VEN`, `3V3EN`, `PFCEN`, `WARN`, `DC_GOOD`, `12V_OUT_SW` vb.) bu projede **yapılandırılmaz**: reset sonrası giriş (Hi-Z) olarak kalırlar. Güç enable pinlerinin varsayılan durumu kartınızdaki pull-up/down dirençlerine bağlıdır.
 
 ## 5. CubeMX yapılandırma özeti
 
 | Ayar | Değer |
 |---|---|
-| Saat | HSE 8 MHz bypass (ST-LINK MCO) → PLL1 → **SYSCLK 400 MHz**, HCLK 200 MHz, APB'ler 100 MHz |
+| Saat | HSE 25 MHz osilatör (bypass, PH0) → PLL1 (M=5, N=160, P=2) → **SYSCLK 400 MHz**, HCLK 200 MHz, APB'ler 100 MHz |
 | Cortex-M7 | I-Cache **açık**, D-Cache **kapalı**, MPU: arka plan bölgesi + D2 SRAM (0x30000000, 32 KB) non-cacheable |
-| ETH | RMII: PA1, PA2, PA7, PC1, PC4, PC5, PB13, PG11, PG13 · ETH IRQ önceliği 5 |
-| LwIP | statik IP 192.168.1.100, PHY sürücüsü LAN8742 |
+| ETH | RMII: PA1 REF_CLK, PA2 MDIO, PA7 CRS_DV, PC1 MDC, PC4 RXD0, PC5 RXD1, PB11 TX_EN, PB12 TXD0, PB13 TXD1 · ETH IRQ önceliği 5 |
+| LwIP | statik IP 192.168.1.100, PHY sürücüsü DP83848 (`Drivers/BSP/Components/dp83848`, PHY adresi otomatik bulunur) |
 | FreeRTOS | CMSIS_V2, heap 64 KB, `USE_TRACE_FACILITY=1`, `GENERATE_RUN_TIME_STATS=1` |
 | HAL timebase | TIM6 (SysTick FreeRTOS'a bırakıldı) |
-| GPIO | PB0 = LD1_GREEN, PE1 = LD2_YELLOW, PB14 = LD3_RED (çıkış), PC13 = B1_USER (giriş) |
-| USART3 | PD8/PD9, 115200 8N1 (ST-LINK VCP) |
+| GPIO | PB14 = MCU_LED_1, PE1 = ETH_NRST (PHY reset, açılışta 10 ms LOW sonra HIGH) |
+| UART4 | PD1 = TX, PD0 = RX, 115200 8N1 (USB-UART; şemada USB_UART_RX/TX) |
 
 ### Neden D-Cache kapalı?
 
@@ -133,7 +154,7 @@ H7'de Ethernet DMA ile CPU önbelleğinin tutarlı kalması için LwIP heap'inin
 Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `.ioc` üzerinden değiştirip **Generate Code** yaparsanız CubeMX, depodaki dosyaları kendi sürümüne göre yeniden üretir (`USER CODE BEGIN/END` arasındaki kodlar korunur). Generate'ten önce/sonra şunları kontrol edin:
 
 1. **Clock Configuration** sekmesinde kırmızı hata olmamalı. Varsa: *RCC → Parameter Settings → Power Regulator Voltage Scale* = **Scale 1** (400 MHz için) veya **Scale 0** (550 MHz için). İsterseniz *Resolve Clock Issues*'a basın.
-2. **Middleware → LWIP → Platform Settings**: *Driver_PHY* = **LAN8742**.
+2. **Middleware → LWIP → Platform Settings**: *Driver_PHY* = **DP83848**.
 3. **Middleware → LWIP → General Settings**: `LWIP_DHCP` Disabled ve IP adresi doğru.
 4. **Middleware → FREERTOS → Config parameters**: `TOTAL_HEAP_SIZE = 65536`, `USE_TRACE_FACILITY = Enabled`, `GENERATE_RUN_TIME_STATS = Enabled`.
 5. **System Core → NVIC**: *Ethernet global interrupt* etkin, öncelik **5** (≥ `LIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`).
@@ -150,10 +171,10 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 | Import'ta *Projects* listesi boş / Project Explorer boş | Yanlış klasör seçildi: `.project` dosyasının olduğu klasörü seçin. ZIP'i önce dışarı çıkarın. Workspace klasörü proje klasörüyle aynı olmamalı |
 | "Some projects cannot be imported because they already exist in the workspace" | Aynı isimde proje zaten var: Project Explorer'da silin (*Delete contents on disk* KAPALI) ve yeniden import edin |
 | Project Explorer'da proje var ama görünmüyor | Project Explorer → ⋮ menüsü → *Filters and Customization* → filtreleri kontrol edin; *Window → Show View → Project Explorer* ile yeniden açın |
-| Ping yok, LD3 hızlı yanıp sönüyor | Ethernet link yok: kablo/switch, Platform Settings'te PHY = LAN8742 |
+| Ping yok, MCU_LED_1 hızlı yanıp sönüyor | Ethernet link yok: kablo/switch, PHY reset (PE1), PHY'nin 50 MHz REF_CLK'i ve RMII strap'i. Seri logda `[NET]` satırlarına bakın |
 | Link var ama ping yok | IP/subnet uyumsuz; bilgisayarın IP'sini 192.168.1.x yapın |
 | Açılışta HardFault | `lwipopts.h` USER CODE 1 bölümü kayıp (`LWIP_RAM_HEAP_POINTER`) veya linker'da `.lwip_sec` yok |
 | Derleme: `stm32h7xx_hal.h` / `FreeRTOS.h` bulunamadı | `Drivers/` veya `Middlewares/` eksik: depoyu yeniden indirin (ZIP yerine `git clone` önerilir) |
-| Derleme: `huart3` tanımsız | USART3 *Asynchronous* modda etkin değil |
+| Derleme: `huart4` tanımsız | UART4 *Asynchronous* modda etkin değil |
 | Tüm task'ların CPU'su %0 | FreeRTOS'ta `GENERATE_RUN_TIME_STATS` / `USE_TRACE_FACILITY` kapalı |
 | `defaultTask`/`HttpServer` stack'i kırmızı | Task stack'ini artırın (`freertos.c` / `http_server.c`) |

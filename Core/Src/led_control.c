@@ -1,12 +1,12 @@
 /**
  * @file    led_control.c
- * @brief   NUCLEO-H723ZG kullanıcı LED sürücüsü.
+ * @brief   Kart LED sürücüsü (MCU_LED_1, PB14).
  *
  * Pinler CubeMX'te (MX_GPIO_Init) zaten çıkış olarak ayarlanır. Led_Init()
  * yine de pinleri yapılandırır; böylece .ioc'deki etiketler değişse bile
  * LED'ler çalışmaya devam eder (iki kez init etmek zararsızdır).
  *
- * Nucleo-144 kartlarında LED'ler aktif-yüksektir (1 = yanık).
+ * LED, PB14 -> R42 (270R) -> D8 -> GND bağlıdır: aktif-yüksek (1 = yanık).
  */
 #include "led_control.h"
 #include "main.h"
@@ -19,9 +19,7 @@ typedef struct
 
 static const led_hw_t s_leds[LED_COUNT] =
 {
-  [LED_GREEN]  = { GPIOB, GPIO_PIN_0  },
-  [LED_YELLOW] = { GPIOE, GPIO_PIN_1  },
-  [LED_RED]    = { GPIOB, GPIO_PIN_14 },
+  [LED_USER] = { MCU_LED_1_GPIO_Port, MCU_LED_1_Pin },
 };
 
 void Led_Init(void)
@@ -29,7 +27,6 @@ void Led_Init(void)
   GPIO_InitTypeDef gpio = {0};
 
   __HAL_RCC_GPIOB_CLK_ENABLE();
-  __HAL_RCC_GPIOE_CLK_ENABLE();
 
   gpio.Mode  = GPIO_MODE_OUTPUT_PP;
   gpio.Pull  = GPIO_NOPULL;

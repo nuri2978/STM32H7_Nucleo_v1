@@ -50,7 +50,7 @@ select{background:var(--card);color:var(--txt);border:1px solid var(--line);bord
 </head>
 <body>
 <header>
-  <h1>STM32H723 Nucleo &middot; FreeRTOS Web Panel</h1>
+  <h1>STM32H723 <h1>STM32H723 Nucleo &middot; FreeRTOS Web Panel</h1>middot; FreeRTOS Web Panel</h1>
   <div><span id="conn" class="dot"></span><span id="connTxt">Bağlanıyor…</span></div>
 </header>
 <main>
@@ -71,17 +71,8 @@ select{background:var(--card);color:var(--txt);border:1px solid var(--line);bord
     <div class="leds">
       <div class="led green" id="led1">
         <div class="bulb"></div>
-        <div class="info"><b>LD1 &middot; Yeşil</b><span>PB0 &middot; <em class="st">-</em></span></div>
+        <div class="info"><b>MCU_LED_1</b><span>PB14 &middot; <em class="st">-</em></span></div>
         <button onclick="led(1)">-</button>
-      </div>
-      <div class="led yellow" id="led2">
-        <div class="bulb"></div>
-        <div class="info"><b>LD2 &middot; Sarı</b><span>PE1 &middot; <em class="st">-</em></span></div>
-        <button onclick="led(2)">-</button>
-      </div>
-      <div class="led red" id="led3">
-        <div class="bulb"></div>
-        <div class="info"><b>LD3 &middot; Kırmızı</b><span>PB14 &middot; Heartbeat task'ı kontrol eder</span></div>
       </div>
     </div>
   </section>
@@ -141,7 +132,7 @@ function setConn(ok){
 }
 
 function renderLeds(l){
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= l.length; i++) {
     const on = !!l[i-1], e = $('led' + i);
     e.classList.toggle('on', on);
     const st = e.querySelector('.st'); if (st) st.textContent = on ? 'Açık' : 'Kapalı';

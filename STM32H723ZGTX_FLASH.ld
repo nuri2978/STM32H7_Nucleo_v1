@@ -1,6 +1,6 @@
 /*
  ******************************************************************************
- * STM32H723ZGTX_FLASH.ld  -  NUCLEO-H723ZG (1MB Flash, 564KB RAM)
+ * STM32H723ZGTX_FLASH.ld  -  STM32H723VG / ZG (1MB Flash, 564KB RAM, aynı bellek haritası)
  *
  * STM32CubeIDE tarzı linker script.  CubeMX bu dosya zaten varsa üzerine
  * YAZMAZ; bu yüzden Ethernet için gereken ".lwip_sec" bölümü burada kalıcıdır.

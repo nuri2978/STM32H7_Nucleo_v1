@@ -5,7 +5,8 @@
  * Oluşturulan task'lar:
  *   - Monitor     : task istatistiklerini her saniye örnekler (task_monitor.c)
  *   - HttpServer  : port 80'de web arayüzü + JSON API (http_server.c)
- *   - Heartbeat   : LD3 (kırmızı) LED'i yakıp söndürür; link yoksa hızlı yanıp söner
+ *   - Heartbeat   : link durumunu izler; link yokken MCU_LED_1 hızlı yanıp söner,
+ *                   link gelince LED'i söndürüp web'e bırakır
  *   - LoadGen     : web'deki kaydırıcı ile ayarlanan yapay CPU yükü üretir
  *
  * CubeMX/LwIP tarafından oluşturulanlar: defaultTask, tcpip_thread, EthIf,
@@ -31,7 +32,7 @@
 #include "task_monitor.h"
 #include "http_server.h"
 
-extern UART_HandleTypeDef huart3;   /* main.c (CubeMX) */
+extern UART_HandleTypeDef huart4;   /* main.c (CubeMX): USB-UART */
 extern struct netif gnetif;         /* lwip.c (CubeMX) */
 
 #define LOADGEN_WINDOW_MS   100U
@@ -61,7 +62,7 @@ void App_Log(const char *fmt, ...)
     locked = true;
   }
 
-  HAL_UART_Transmit(&huart3, (uint8_t *)buf, (uint16_t)n, 200);
+  HAL_UART_Transmit(&huart4, (uint8_t *)buf, (uint16_t)n, 200);
 
   if (locked) xSemaphoreGive(s_log_mutex);
 }
@@ -99,12 +100,16 @@ static void HeartbeatTask(void *argument)
     if (link != link_prev)
     {
       App_Log("[NET] Ethernet link %s\r\n", link ? "UP" : "DOWN");
-      if (link) log_ip();
+      if (link)
+      {
+        log_ip();
+        Led_Set(LED_USER, false);   /* LED artık web'den kontrol edilir */
+      }
       link_prev = link;
     }
 
-    Led_Toggle(LED_RED);
-    vTaskDelay(pdMS_TO_TICKS(link ? 500U : 100U));
+    if (!link) Led_Toggle(LED_USER);
+    vTaskDelay(pdMS_TO_TICKS(100U));
   }
 }
 
@@ -146,7 +151,7 @@ void App_PreKernelInit(void)
   s_log_mutex = xSemaphoreCreateMutex();
 
   App_Log("\r\n=========================================\r\n");
-  App_Log(" NUCLEO-H723ZG FreeRTOS + LwIP Web Panel\r\n");
+  App_Log(" STM32H723VG FreeRTOS + LwIP (DP83848) Web Panel\r\n");
   App_Log(" SYSCLK: %lu MHz\r\n", (unsigned long)(SystemCoreClock / 1000000U));
   App_Log("=========================================\r\n");
 }

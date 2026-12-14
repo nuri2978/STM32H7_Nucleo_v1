@@ -1,6 +1,6 @@
 /**
  * @file    led_control.h
- * @brief   NUCLEO-H723ZG kullanıcı LED'leri (LD1 yeşil, LD2 sarı, LD3 kırmızı)
+ * @brief   Kart LED'i: MCU_LED_1 (PB14, R42 270R + D8, aktif-yüksek)
  */
 #ifndef LED_CONTROL_H
 #define LED_CONTROL_H
@@ -15,9 +15,8 @@ extern "C" {
 
 typedef enum
 {
-  LED_GREEN  = 0,   /* LD1 - PB0  (web'den kontrol edilir) */
-  LED_YELLOW = 1,   /* LD2 - PE1  (web'den kontrol edilir) */
-  LED_RED    = 2,   /* LD3 - PB14 (Heartbeat task'ı yakıp söndürür) */
+  LED_USER = 0,     /* MCU_LED_1 - PB14: link yokken Heartbeat yakıp söndürür,
+                       link varken web'den kontrol edilir */
   LED_COUNT
 } led_id_t;
 
