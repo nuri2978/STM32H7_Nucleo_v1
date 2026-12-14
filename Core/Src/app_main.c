@@ -5,8 +5,8 @@
  * Oluşturulan task'lar:
  *   - Monitor     : task istatistiklerini her saniye örnekler (task_monitor.c)
  *   - HttpServer  : port 80'de web arayüzü + JSON API (http_server.c)
- *   - Heartbeat   : link durumunu izler; link yokken MCU_LED_1 hızlı yanıp söner,
- *                   link gelince LED'i söndürüp web'e bırakır
+ *   - Heartbeat   : link/ETH durumunu izler, MCU_LED_1 ile durum kodu gösterir
+ *                   (web'den LED komutu gelene kadar)
  *   - LoadGen     : web'deki kaydırıcı ile ayarlanan yapay CPU yükü üretir
  *
  * CubeMX/LwIP tarafından oluşturulanlar: defaultTask, tcpip_thread, EthIf,
@@ -42,6 +42,7 @@ extern struct netif gnetif;         /* lwip.c (CubeMX) */
 
 static SemaphoreHandle_t  s_log_mutex;
 static volatile uint32_t  s_load_pct;
+static volatile bool      s_led_web;   /* true: LED web'den kontrol ediliyor */
 
 /* ------------------------------------------------------------------------- */
 
@@ -92,6 +93,25 @@ uint32_t App_GetLoad(void)
   return s_load_pct;
 }
 
+void App_LedWebTakeover(void)
+{
+  s_led_web = true;
+}
+
+/* FreeRTOS run-time stats saat kaynağı (FreeRTOSConfig.h makroları) */
+void configureTimerForRunTimeStats(void)
+{
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->LAR = 0xC5ACCE55U;
+  DWT->CYCCNT = 0U;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+unsigned long getRunTimeCounterValue(void)
+{
+  return DWT->CYCCNT;
+}
+
 /* ------------------------------------------------------------------------- */
 
 static void log_ip(void)
@@ -103,20 +123,12 @@ static void log_ip(void)
   App_Log("[NET] IP: %s  Mask: %s  GW: %s  ->  http://%s/\r\n", ip, mask, gw, ip);
 }
 
-static volatile bool s_led_web;   /* true: LED web'den kontrol ediliyor */
-
-void App_LedWebTakeover(void)
-{
-  s_led_web = true;
-}
-
 /* MCU_LED_1 durum kodları (UART olmadan teşhis için), 100 ms adımlarla:
  *   2 kısa yanıp sönme + ara : MAC başlatılamadı, PA1'de saat görülüyor
  *   4 kısa yanıp sönme + ara : MAC başlatılamadı, PA1'de HİÇ saat yok (sabit seviye)
  *   3 kısa yanıp sönme + ara : DP83848 MDIO'dan bulunamadı (MDC/MDIO/ETH_NRST)
  *   hızlı (5 Hz)             : PHY var, Ethernet link yok (kablo/switch)
  *   yavaş (1 Hz)             : link var, sistem çalışıyor (ping atılabilir)
- *   web'den komut gelince    : LED web'e geçer
  *   1.5 sn yanık + 1 kısa sönme : HardFault        (g_fault'a bakın)
  *   1.5 sn yanık + 2 kısa sönme : stack taşması    (g_fault.task)
  *   1.5 sn yanık + 3 kısa sönme : assert / Error_Handler
@@ -183,9 +195,10 @@ static void HeartbeatTask(void *argument)
   }
 }
 
+
+#if APP_ENABLE_WEB
 /* Her 100 ms'lik pencerenin %X'i kadar meşgul döngü, kalanında uyku.
  * Düşük öncelikli olduğundan yalnızca IDLE'dan zaman çalar. */
-#if APP_ENABLE_WEB
 static void LoadGenTask(void *argument)
 {
   (void)argument;
@@ -204,7 +217,7 @@ static void LoadGenTask(void *argument)
     vTaskDelay(pdMS_TO_TICKS(LOADGEN_WINDOW_MS - (pct * LOADGEN_WINDOW_MS / 100U)) + 1U);
   }
 }
-#endif /* APP_ENABLE_WEB */
+#endif
 
 /* ------------------------------------------------------------------------- */
 

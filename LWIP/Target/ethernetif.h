@@ -80,17 +80,31 @@ typedef struct
   uint32_t restarts;      /* kablo takılınca ETH'nin temiz yeniden başlatılma sayısı */
   uint32_t restart_fail;  /* yeniden başlatmada HAL_ETH_Init hatası */
   uint32_t rx_null_buf;   /* tamponsuz RX descriptor okundu (yok sayıldı) */
-  uint32_t rx_drop;       /* lwIP belleği yetmediği için atılan alım paketi */
-  /* MAC/MTL/MMC: paket MAC'e hiç geliyor mu, nerede kayboluyor? */
-  uint32_t maccr;         /* bit0 RE, bit1 TE, bit13 DM, bit14 FES */
-  uint32_t macpfr;        /* adres filtresi (bit31 RA, bit0 PR) */
-  uint32_t macdr;         /* MAC debug: RX/TX protokol motoru durumu */
-  uint32_t mtlrqdr;       /* MTL RX kuyruğu: bit16-29 bekleyen paket, bit4-5 doluluk */
-  uint32_t mtl_rx_miss;   /* MTLRQMPOCR: kuyruk taştığı için atılan paket */
-  uint32_t dma_rx_miss;   /* DMACMFCR: DMA'nın kaçırdığı paket */
-  uint32_t mmc_rx_crc;    /* CRC hatalı alınan paket (RMII saat/hat sorunu) */
-  uint32_t mmc_rx_align;  /* hizalama hatalı alınan paket */
-  uint32_t mmc_rx_ucast;  /* sağlam alınan unicast paket */
+  uint32_t rx_drop;       /* lwIP pbuf'u ayrılamadığı için atılan çerçeve */
+
+  /* --- MAC/MTL/DMA alım yolu (paket nerede kayboluyor?) --- */
+  uint32_t maccr;         /* bit0 RE, bit1 TE, bit13 DM(full duplex), bit14 FES(100M) */
+  uint32_t macpfr;        /* adres filtresi */
+  uint32_t macdr;         /* MAC debug: bit0 RPESTS (alım motoru aktif) */
+  uint32_t mtlrqdr;       /* MTL RX kuyruğu: bit16-29 kuyruktaki paket sayısı */
+  uint32_t rx_desc_cur;   /* DMA'nın şu anki RX descriptor adresi */
+  uint32_t rx_desc_tail;  /* RX tail pointer */
+  uint32_t mtl_rx_miss;   /* MTL kuyruğu taştığı için atılan paket */
+  uint32_t dma_rx_miss;   /* DMA'nın kaçırdığı paket */
+  uint32_t mmc_rx_ucast;  /* MAC'in sağlam aldığı unicast paket sayısı */
+  uint32_t mmc_rx_crc;    /* CRC hatalı paket (RMII saat/hat sorunu) */
+  uint32_t mmc_rx_align;  /* hizalama hatalı paket */
+  uint32_t phy_recr;      /* DP83848 RECR(0x15): PHY alım hatası sayacı */
+  uint32_t phy_fcscr;     /* DP83848 FCSCR(0x14): sahte taşıyıcı sayacı */
+
+  /* --- Alım durması: 5 sn paket gelmezse kayıt alınır ve ETH yeniden kurulur --- */
+  uint32_t stall_restarts; /* bu yolla yapılan yeniden başlatma sayısı */
+  uint32_t stall_dmadsr;   /* durma anındaki DMADSR */
+  uint32_t stall_dmacsr;   /* durma anındaki DMACSR */
+  uint32_t stall_macdr;    /* durma anındaki MACDR */
+  uint32_t stall_mtlrqdr;  /* durma anındaki MTLRQDR */
+  uint32_t stall_ucast;    /* durma süresince MAC'in yine de aldığı unicast paket */
+  uint32_t stall_rx_own;   /* durma anındaki rx_own_mask */
 } eth_diag_t;
 
 /** Ping göstergesi (PE4): son ping anı ve sayısı */

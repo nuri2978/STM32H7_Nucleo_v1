@@ -52,7 +52,7 @@ static int32_t      s_phy_init_status = -1;
 #define ETHIF_TX_TIMEOUT (2000U)
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Stack size of the interface thread */
-#define INTERFACE_THREAD_STACK_SIZE ( 1024 )
+#define INTERFACE_THREAD_STACK_SIZE ( 1024 )   /* word: 4 KB */
 /* USER CODE END OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Network interface name */
 #define IFNAME0 's'
@@ -107,7 +107,7 @@ typedef struct
 } RxBuff_t;
 
 /* Memory Pool Declaration */
-#define ETH_RX_BUFFER_CNT             12U   /* 3 x ETH_RX_DESC_CNT (RX kopyalandığı için bol) */
+#define ETH_RX_BUFFER_CNT             12U
 LWIP_MEMPOOL_DECLARE(RX_POOL, ETH_RX_BUFFER_CNT, sizeof(RxBuff_t), "Zero-copy RX PBUF pool");
 
 /* Variable Definitions */
@@ -164,6 +164,9 @@ dp83848_IOCtx_t  DP83848_IOCtx = {ETH_PHY_IO_Init,
 /* MDIO erişimi tek seferde bir task: EthLink thread'i ile Heartbeat'in
  * Eth_LogStatus'u aynı anda PHY okursa sonuçlar karışır (sahte link düşmesi). */
 static SemaphoreHandle_t s_mdio_mutex;
+/* RX descriptor listesine tek seferde tek erişim: EthIf (HAL_ETH_ReadData)
+ * ile Eth_Restart aynı anda çalışırsa aynı tampon iki kez serbest bırakılır. */
+static SemaphoreHandle_t s_rx_mutex;
 
 static bool mdio_lock(void)
 {
@@ -211,7 +214,30 @@ void HAL_ETH_ErrorCallback(ETH_HandleTypeDef *handlerEth)
 }
 
 /* USER CODE BEGIN 4 */
+/* Proje düzeltmeleri bu dosyada YALNIZCA USER CODE bloklarındadır; CubeMX
+ * "Generate Code" yapılsa da silinmezler. Üretilen low_level_output,
+ * ethernetif_input ve ethernet_link_thread döngüsü kullanılmaz; yerlerine
+ * USER CODE 8'deki sürümler çalışır. */
+/* RX: DMA'nın yazdığı tamponlar (AXI SRAM, D-Cache kapalı). Her çerçeve
+ * EthIf thread'inde hemen lwIP pbuf'una kopyalanır ve tampon geri verilir;
+ * zero-copy'deki "tampon hem DMA'da hem lwIP'de" durumu oluşamaz. */
+#define ETH_RX_SEG_CNT   12U   /* 4 descriptor + bol yedek */
+typedef struct rx_seg
+{
+  uint8_t        data[ETH_RX_BUFFER_SIZE];   /* ilk alan: tampon adresi == yapı adresi */
+  struct rx_seg *next;
+  uint32_t       len;
+  volatile uint32_t used;
+} __attribute__((aligned(32))) rx_seg_t;
+static rx_seg_t s_rx_seg[ETH_RX_SEG_CNT];
 
+static uint8_t *Eth_RxSegAlloc(void);
+static void  Eth_RxSegFreeChain(rx_seg_t *seg);
+static void  Eth_FixRxTail(void);
+static err_t Eth_LinkOutput(struct netif *netif, struct pbuf *p);
+static void  Eth_InputThread(void *argument);
+static void  Eth_LinkLoop(struct netif *netif) __attribute__((noreturn));
+static void  Eth_Restart(uint32_t speed, uint32_t duplex);
 /* USER CODE END 4 */
 
 /*******************************************************************************
@@ -235,9 +261,7 @@ static void low_level_init(struct netif *netif)
   ETH_MACConfigTypeDef MACConf = {0};
   /* Start ETH HAL Init */
 
-  /* static: HAL yalnızca adresi saklar; Eth_Restart HAL_ETH_Init'i tekrar çağırınca
-   * yerel (stack) dizi geçersiz olur ve MAC'e rastgele adres yazılırdı. */
-  static uint8_t MACAddr[6];
+  uint8_t MACAddr[6] ;
   heth.Instance = ETH;
   MACAddr[0] = 0x00;
   MACAddr[1] = 0x80;
@@ -253,12 +277,21 @@ static void low_level_init(struct netif *netif)
 
   /* USER CODE BEGIN MACADDRESS */
   {
+    /* HAL MAC adresinin yalnızca işaretçisini saklar; üretilen kodda MACAddr
+     * yerel (stack) dizidir. Eth_Restart HAL_ETH_Init'i tekrar çağırdığında
+     * geçersiz olur: kalıcı bir kopyaya yönlendir. */
+    static uint8_t s_mac_addr[6];
+    memcpy(s_mac_addr, MACAddr, sizeof(s_mac_addr));
+    heth.Init.MACAddr = s_mac_addr;
+  }
+  {
     /* PA1 (ETH_RMII_REF_CLK) üzerinde saat var mı? MAC init'ten önce pini giriş
      * yapıp hızlıca örnekle: 50 MHz varsa seviye sürekli değişir. Sonra
      * HAL_ETH_MspInit pini tekrar ETH alternatif fonksiyonuna alır. */
     GPIO_InitTypeDef gi = {0};
     g_boot_stage = 11U;   /* low_level_init: REF_CLK testi */
     if (s_mdio_mutex == NULL) s_mdio_mutex = xSemaphoreCreateMutex();
+    if (s_rx_mutex == NULL)   s_rx_mutex   = xSemaphoreCreateMutex();
     uint32_t prev, cur, toggles = 0U;
     __HAL_RCC_GPIOA_CLK_ENABLE();
     gi.Pin = GPIO_PIN_1;
@@ -340,7 +373,9 @@ static void low_level_init(struct netif *netif)
   attributes.name = "EthIf";
   attributes.stack_size = INTERFACE_THREAD_STACK_SIZE * 4;
   attributes.priority = osPriorityRealtime;
-  osThreadNew(ethernetif_input, netif, &attributes);
+  osThreadNew(Eth_InputThread, netif, &attributes);
+  /* Üretilen low_level_output yerine sağlamlaştırılmış sürüm (bkz. USER CODE 8) */
+  netif->linkoutput = Eth_LinkOutput;
   g_boot_stage = 14U;   /* EthIf thread oluşturuldu, PHY init'e geçiliyor */
 /* USER CODE END OS_THREAD_NEW_CMSIS_RTOS_V2 */
 
@@ -384,6 +419,11 @@ static void low_level_init(struct netif *netif)
                         DP83848_BCR_AUTONEGO_EN | DP83848_BCR_RESTART_AUTONEGO);
     Eth_LogStatus();
   }
+  /* RMII'de CRS_DV yalnızca alımı gösterir: half-duplex'te gönderim sırasında
+   * taşıyıcı denetimi "no carrier" hatası üretir ve HAL ETH'yi ERROR'a alır.
+   * DCRS=1 ile kapat. Aşağıdaki (üretilen) HAL_ETH_GetMACConfig bu biti okur,
+   * SetMACConfig de korur. */
+  heth.Instance->MACCR |= ETH_MACCR_DCRS;
 /* USER CODE END PHY_INIT_DIAG */
 
   if (hal_eth_init_status == HAL_OK)
@@ -426,19 +466,29 @@ static void low_level_init(struct netif *netif)
     HAL_ETH_GetMACConfig(&heth, &MACConf);
     MACConf.DuplexMode = duplex;
     MACConf.Speed = speed;
-    /* RMII'de CRS_DV yalnızca alımı gösterir: half-duplex'te gönderim sırasında
-     * taşıyıcı denetimi "no carrier" hatası üretir ve HAL ETH'yi ERROR'a alır. */
-    MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1: denetimi kapat */
     HAL_ETH_SetMACConfig(&heth, &MACConf);
 
     HAL_ETH_Start_IT(&heth);
     netif_set_up(netif);
     netif_set_link_up(netif);
-    g_eth_diag.link_up = 1U;
-    g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
-    g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
 
 /* USER CODE BEGIN PHY_POST_CONFIG */
+    heth.Instance->MACCR |= ETH_MACCR_DCRS;   /* her ihtimale karşı (bkz. PHY_INIT_DIAG) */
+    Eth_FixRxTail();
+    if (PHYLinkState == DP83848_STATUS_AUTONEGO_NOTDONE)
+    {
+      /* Üretilen kod auto-neg bitmeden link'i 100M/Full varsayıp açar: kapat,
+       * EthLink gerçek hız/dupleks ile Eth_Restart yapsın. */
+      HAL_ETH_Stop_IT(&heth);
+      netif_set_down(netif);
+      netif_set_link_down(netif);
+    }
+    else
+    {
+      g_eth_diag.link_up = 1U;
+    }
+    g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
+    g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
 
 /* USER CODE END PHY_POST_CONFIG */
     }
@@ -447,7 +497,7 @@ static void low_level_init(struct netif *netif)
   else
   {
     /* Kartı kilitlemek yerine (Error_Handler) link'i kapalı bırak; seri
-     * logda sebep görünsün, web/LED çalışmaya devam etsin. */
+     * logda sebep görünsün, LED çalışmaya devam etsin. */
     netif_set_link_down(netif);
     netif_set_down(netif);
   }
@@ -480,7 +530,6 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
   struct pbuf *q = NULL;
   err_t errval = ERR_OK;
   ETH_BufferTypeDef Txbuffer[ETH_TX_DESC_CNT] = {0};
-  uint32_t busy_tries = 0U;
 
   memset(Txbuffer, 0 , ETH_TX_DESC_CNT*sizeof(ETH_BufferTypeDef));
 
@@ -513,13 +562,9 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
 
   do
   {
-    /* ErrorCode birikimlidir: eski bir BUSY biti, gerçek bir hatayı (ör. ETH
-     * durdurulmuşken) "BUSY" sanıp bu döngüde sonsuza kadar beklemeye yol açar. */
-    heth.ErrorCode = HAL_ETH_ERROR_NONE;
     if(HAL_ETH_Transmit_IT(&heth, &TxConfig) == HAL_OK)
     {
       errval = ERR_OK;
-      g_eth_diag.tx_pkts++;
     }
     else
     {
@@ -527,27 +572,15 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
       if(HAL_ETH_GetError(&heth) & HAL_ETH_ERROR_BUSY)
       {
         /* Wait for descriptors to become available */
-        g_eth_diag.tx_busy_cnt++;
-        g_eth_diag.tx_waiting = 1U;
         osSemaphoreAcquire(TxPktSemaphore, ETHIF_TX_TIMEOUT);
-        g_eth_diag.tx_waiting = 0U;
         HAL_ETH_ReleaseTxPacket(&heth);
         errval = ERR_BUF;
-        /* Sonsuza kadar bekleme: tcpip thread'i kilitlenirse ARP/ping tamamen
-         * durur. Birkaç denemeden sonra paketi at, ağ çalışmaya devam etsin. */
-        if (++busy_tries >= 3U)
-        {
-          pbuf_free(p);
-          errval = ERR_IF;
-          g_eth_diag.tx_drop++;
-        }
       }
       else
       {
         /* Other error */
         pbuf_free(p);
         errval =  ERR_IF;
-        g_eth_diag.tx_err++;
       }
     }
   }while(errval == ERR_BUF);
@@ -584,26 +617,6 @@ static struct pbuf * low_level_input(struct netif *netif)
  *
  * @param netif the lwip network interface structure for this ethernetif
  */
-/* Gelen çerçeve bu karta gönderilmiş bir ping (ICMP echo request) mi?
- * Ethernet(14) + IPv4 + ICMP tip 8, hedef IP = kartın IP'si. */
-static bool Eth_IsPingRequest(const struct pbuf *p, const struct netif *netif)
-{
-  const uint8_t *b = (const uint8_t *)p->payload;
-  uint32_t ihl;
-
-  if (p->len < 14U + 20U + 8U) return false;
-  if (b[12] != 0x08U || b[13] != 0x00U) return false;      /* EtherType IPv4 */
-  if ((b[14] >> 4) != 4U) return false;                     /* IP sürüm 4 */
-  ihl = (uint32_t)(b[14] & 0x0FU) * 4U;
-  if (ihl < 20U || p->len < 14U + ihl + 8U) return false;
-  if (b[23] != 1U) return false;                            /* protokol ICMP */
-  if (memcmp(&b[30], netif_ip4_addr(netif), 4U) != 0) return false;
-  return b[14U + ihl] == 8U;                                /* echo request */
-}
-
-volatile uint32_t g_ping_last_tick;   /* son ping'in geldiği an (FreeRTOS tick) */
-volatile uint32_t g_ping_count;       /* gelen ping sayısı */
-
 void ethernetif_input(void* argument)
 {
   struct pbuf *p = NULL;
@@ -613,38 +626,17 @@ void ethernetif_input(void* argument)
   {
     if (osSemaphoreAcquire(RxPktSemaphore, TIME_WAITING_FOR_INPUT) == osOK)
     {
-      while ((p = low_level_input(netif)) != NULL)
+      do
       {
-        /* Paketi lwIP heap'ine kopyala ve DMA tamponunu hemen havuza geri ver.
-         * Zero-copy tamponlar lwIP içinde (TCP kuyrukları, kabul bekleyen
-         * bağlantılar) tutulursa 12'lik RX havuzu tükenir, RX descriptor'ları
-         * doldurulamaz ve kart ACK dahil hiçbir paket alamaz: TCP/web kilitlenir. */
-        struct pbuf *q = pbuf_alloc(PBUF_RAW, p->tot_len, PBUF_RAM);
-        if (q != NULL)
+        p = low_level_input( netif );
+        if (p != NULL)
         {
-          (void)pbuf_copy(q, p);
+          if (netif->input( p, netif) != ERR_OK )
+          {
+            pbuf_free(p);
+          }
         }
-        pbuf_free(p);
-        if (q == NULL)
-        {
-          g_eth_diag.rx_drop++;      /* lwIP belleği dolu: paket atıldı, RX devam eder */
-          continue;
-        }
-
-        g_eth_diag.rx_pkts++;
-        if (Eth_IsPingRequest(q, netif))
-        {
-          g_ping_last_tick = xTaskGetTickCount();
-          g_ping_count++;
-#if PING_OUT_ENABLE
-          PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
-#endif
-        }
-        if (netif->input(q, netif) != ERR_OK)
-        {
-          pbuf_free(q);
-        }
-      }
+      } while(p!=NULL);
     }
   }
 }
@@ -940,109 +932,28 @@ int32_t ETH_PHY_IO_GetTick(void)
   * @param  argument: netif
   * @retval None
   */
-/* Kablo çıkarılıp takılınca ETH'yi temiz başlat.
- * HAL_ETH_Stop_IT/Start_IT TX descriptor kayıtlarını (PacketAddress,
- * BuffersInUse) ve RX descriptor'larındaki tamponları sıfırlamaz: yeniden
- * başlatınca DMA ile HAL'in descriptor sırası kayar, birkaç paketten sonra
- * gönderim/alım durur. Burada bekleyen her şey serbest bırakılır ve MAC/DMA
- * HAL_ETH_Init ile (yazılım reset dahil) baştan kurulur.
- * TCPIP core kilidi tutulurken çağrılmalı (low_level_output aynı anda çalışmasın). */
-static void Eth_Restart(uint32_t speed, uint32_t duplex)
-{
-  ETH_MACConfigTypeDef MACConf = {0};
-
-  if (heth.gState == HAL_ETH_STATE_STARTED)
-  {
-    HAL_ETH_Stop_IT(&heth);
-  }
-
-  /* Gönderilmeyi bekleyen TX paketlerini lwIP'ye geri ver */
-  for (uint32_t i = 0U; i < ETH_TX_DESC_CNT; i++)
-  {
-    if (heth.TxDescList.PacketAddress[i] != NULL)
-    {
-      HAL_ETH_TxFreeCallback(heth.TxDescList.PacketAddress[i]);
-      heth.TxDescList.PacketAddress[i] = NULL;
-    }
-  }
-  memset(&heth.TxDescList, 0, sizeof(heth.TxDescList));
-
-  /* RX descriptor'larına bağlı tamponları havuza geri ver */
-  for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
-  {
-    if (DMARxDscrTab[i].BackupAddr0 != 0U)
-    {
-      struct pbuf_custom *pc =
-          (struct pbuf_custom *)(DMARxDscrTab[i].BackupAddr0 - offsetof(RxBuff_t, buff));
-      LWIP_MEMPOOL_FREE(RX_POOL, pc);
-      DMARxDscrTab[i].BackupAddr0 = 0U;
-    }
-  }
-  if (heth.RxDescList.pRxStart != NULL)
-  {
-    pbuf_free((struct pbuf *)heth.RxDescList.pRxStart);   /* yarım kalmış paket */
-  }
-  heth.RxDescList.pRxStart = NULL;
-  heth.RxDescList.pRxEnd = NULL;
-  heth.RxDescList.RxDescCnt = 0U;
-  heth.RxDescList.RxDataLength = 0U;
-  RxAllocStatus = RX_ALLOC_OK;
-
-  /* MAC/DMA yazılım reset + descriptor listeleri (gState READY: MspInit tekrar çağrılmaz) */
-  {
-    HAL_StatusTypeDef st = HAL_ERROR;
-    for (uint32_t tries = 0U; (tries < 3U) && (st != HAL_OK); tries++)
-    {
-      heth.gState = HAL_ETH_STATE_READY;
-      st = HAL_ETH_Init(&heth);
-    }
-    if (st != HAL_OK)
-    {
-      g_eth_diag.mac_init_ok = 0U;
-      g_eth_diag.restart_fail++;
-      heth.gState = HAL_ETH_STATE_READY;   /* ERROR'da bırakma: kesme "kurtarması" başlatmasın */
-      return;
-    }
-  }
-
-  HAL_ETH_GetMACConfig(&heth, &MACConf);
-  MACConf.DuplexMode = duplex;
-  MACConf.Speed = speed;
-  MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1, bkz. low_level_init */
-  HAL_ETH_SetMACConfig(&heth, &MACConf);
-  HAL_ETH_Start_IT(&heth);
-  g_eth_diag.restarts++;
-}
-
 void ethernet_link_thread(void* argument)
 {
+  ETH_MACConfigTypeDef MACConf = {0};
   int32_t PHYLinkState = 0;
   uint32_t linkchanged = 0U, speed = 0U, duplex = 0U;
 
   struct netif *netif = (struct netif *) argument;
 /* USER CODE BEGIN ETH link init */
-
+  /* Sağlamlaştırılmış link döngüsü (USER CODE 8): geri dönmez. Aşağıdaki
+   * CubeMX'in ürettiği döngü hiç çalışmaz; kod yeniden üretilse de etkisizdir. */
+  Eth_LinkLoop(netif);
 /* USER CODE END ETH link init */
 
   for(;;)
   {
   PHYLinkState = DP83848_GetLinkState(&DP83848);
 
-  if (PHYLinkState < 0)
+  if(netif_is_link_up(netif) && (PHYLinkState <= DP83848_STATUS_LINK_DOWN))
   {
-    /* MDIO okuma hatası: link'i düşürme (eskiden düşürüyordu ve ETH
-     * gereksiz yere durdurulup yeniden başlatılıyordu) */
-    g_eth_diag.link_read_err++;
-  }
-  else if(netif_is_link_up(netif) && (PHYLinkState == DP83848_STATUS_LINK_DOWN))
-  {
-    g_eth_diag.link_up = 0U;
-    g_eth_diag.link_changes++;
-    LOCK_TCPIP_CORE();
+    HAL_ETH_Stop_IT(&heth);
     netif_set_down(netif);
     netif_set_link_down(netif);
-    HAL_ETH_Stop_IT(&heth);
-    UNLOCK_TCPIP_CORE();
   }
   else if(!netif_is_link_up(netif) && (PHYLinkState > DP83848_STATUS_LINK_DOWN))
   {
@@ -1074,18 +985,14 @@ void ethernet_link_thread(void* argument)
 
     if(linkchanged)
     {
-      g_eth_diag.link_up = 1U;
-      g_eth_diag.link_changes++;
-      g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
-      g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
-      App_Log("[ETH] Link UP: %s %s\r\n", (speed == ETH_SPEED_100M) ? "100M" : "10M",
-              (duplex == ETH_FULLDUPLEX_MODE) ? "Full" : "Half");
-      LOCK_TCPIP_CORE();
-      Eth_Restart(speed, duplex);
+      /* Get MAC Config MAC */
+      HAL_ETH_GetMACConfig(&heth, &MACConf);
+      MACConf.DuplexMode = duplex;
+      MACConf.Speed = speed;
+      HAL_ETH_SetMACConfig(&heth, &MACConf);
+      HAL_ETH_Start_IT(&heth);
       netif_set_up(netif);
       netif_set_link_up(netif);
-      UNLOCK_TCPIP_CORE();
-      linkchanged = 0U;
     }
   }
 
@@ -1100,22 +1007,11 @@ void ethernet_link_thread(void* argument)
 void HAL_ETH_RxAllocateCallback(uint8_t **buff)
 {
 /* USER CODE BEGIN HAL ETH RxAllocateCallback */
-
-  struct pbuf_custom *p = LWIP_MEMPOOL_ALLOC(RX_POOL);
-  if (p)
-  {
-    /* Get the buff from the struct pbuf address. */
-    *buff = (uint8_t *)p + offsetof(RxBuff_t, buff);
-    p->custom_free_function = pbuf_free_custom;
-    /* Initialize the struct pbuf.
-    * This must be performed whenever a buffer's allocated because it may be
-    * changed by lwIP or the app, e.g., pbuf_free decrements ref. */
-    pbuf_alloced_custom(PBUF_RAW, 0, PBUF_REF, p, *buff, ETH_RX_BUFFER_SIZE);
-  }
-  else
+  /* DMA tamponları sürücüye aittir (s_rx_seg); lwIP'ye hiç verilmez. */
+  *buff = Eth_RxSegAlloc();
+  if (*buff == NULL)
   {
     RxAllocStatus = RX_ALLOC_ERROR;
-    *buff = NULL;
   }
 /* USER CODE END HAL ETH RxAllocateCallback */
 }
@@ -1123,48 +1019,28 @@ void HAL_ETH_RxAllocateCallback(uint8_t **buff)
 void HAL_ETH_RxLinkCallback(void **pStart, void **pEnd, uint8_t *buff, uint16_t Length)
 {
 /* USER CODE BEGIN HAL ETH RxLinkCallback */
-
-  struct pbuf **ppStart = (struct pbuf **)pStart;
-  struct pbuf **ppEnd = (struct pbuf **)pEnd;
-  struct pbuf *p = NULL;
+  rx_seg_t **ppStart = (rx_seg_t **)pStart;
+  rx_seg_t **ppEnd   = (rx_seg_t **)pEnd;
+  rx_seg_t *seg;
 
   if (buff == NULL)
   {
-    /* Tamponu olmayan descriptor (olmamalı): geçersiz adrese yazıp HardFault
-     * olmasın diye paketi yok say. */
-    g_eth_diag.rx_null_buf++;
+    g_eth_diag.rx_null_buf++;   /* tamponsuz descriptor: yok say */
     return;
   }
 
-  /* Get the struct pbuf from the buff address. */
-  p = (struct pbuf *)(buff - offsetof(RxBuff_t, buff));
-  p->next = NULL;
-  p->tot_len = 0;
-  p->len = Length;
-
-  /* Chain the buffer. */
-  if (!*ppStart)
+  seg = (rx_seg_t *)buff;       /* data[] yapının ilk alanı */
+  seg->next = NULL;
+  seg->len  = Length;
+  if (*ppStart == NULL)
   {
-    /* The first buffer of the packet. */
-    *ppStart = p;
+    *ppStart = seg;
   }
   else
   {
-    /* Chain the buffer to the end of the packet. */
-    (*ppEnd)->next = p;
+    (*ppEnd)->next = seg;
   }
-  *ppEnd  = p;
-
-  /* Update the total length of all the buffers of the chain. Each pbuf in the chain should have its tot_len
-   * set to its own length, plus the length of all the following pbufs in the chain. */
-  for (p = *ppStart; p != NULL; p = p->next)
-  {
-    p->tot_len += Length;
-  }
-
-  /* Invalidate data cache because Rx DMA's writing to physical memory makes it stale. */
-  SCB_InvalidateDCache_by_Addr((uint32_t *)buff, Length);
-
+  *ppEnd = seg;
 /* USER CODE END HAL ETH RxLinkCallback */
 }
 
@@ -1179,6 +1055,421 @@ void HAL_ETH_TxFreeCallback(uint32_t * buff)
 
 /* USER CODE BEGIN 8 */
 
+/* Gelen çerçeve bu karta gönderilmiş bir ping (ICMP echo request) mi?
+ * Ethernet(14) + IPv4 + ICMP tip 8, hedef IP = kartın IP'si. */
+static bool Eth_IsPingRequest(const struct pbuf *p, const struct netif *netif)
+{
+  const uint8_t *b = (const uint8_t *)p->payload;
+  uint32_t ihl;
+
+  if (p->len < 14U + 20U + 8U) return false;
+  if (b[12] != 0x08U || b[13] != 0x00U) return false;      /* EtherType IPv4 */
+  if ((b[14] >> 4) != 4U) return false;                     /* IP sürüm 4 */
+  ihl = (uint32_t)(b[14] & 0x0FU) * 4U;
+  if (ihl < 20U || p->len < 14U + ihl + 8U) return false;
+  if (b[23] != 1U) return false;                            /* protokol ICMP */
+  if (memcmp(&b[30], netif_ip4_addr(netif), 4U) != 0) return false;
+  return b[14U + ihl] == 8U;                                /* echo request */
+}
+
+volatile uint32_t g_ping_last_tick;   /* son ping'in geldiği an (FreeRTOS tick) */
+volatile uint32_t g_ping_count;       /* gelen ping sayısı */
+
+static uint8_t *Eth_RxSegAlloc(void)
+{
+  for (uint32_t i = 0U; i < ETH_RX_SEG_CNT; i++)
+  {
+    if (s_rx_seg[i].used == 0U)
+    {
+      s_rx_seg[i].used = 1U;
+      s_rx_seg[i].next = NULL;
+      s_rx_seg[i].len  = 0U;
+      return s_rx_seg[i].data;
+    }
+  }
+  return NULL;
+}
+
+static void Eth_RxSegFreeChain(rx_seg_t *seg)
+{
+  while (seg != NULL)
+  {
+    rx_seg_t *n = seg->next;
+    seg->next = NULL;
+    seg->used = 0U;
+    seg = n;
+  }
+}
+
+/* RX tail pointer: son doldurulan descriptor (ST'nin güncel HAL'indeki düzeltme).
+ * HAL sürücüsü CubeMX tarafından eski sürümle değiştirilse de doğru değer yazılır;
+ * her yazım ayrıca askıya alınmış (RBU) alım DMA'sını yeniden başlatır. */
+static void Eth_FixRxTail(void)
+{
+  uint32_t idx = (ETH_RX_DESC_CNT + heth.RxDescList.RxBuildDescIdx - 1U) % ETH_RX_DESC_CNT;
+  if (heth.gState != HAL_ETH_STATE_STARTED)
+  {
+    return;
+  }
+  __DSB();
+  heth.Instance->DMACRDTPR = (uint32_t)&DMARxDscrTab[idx];
+}
+
+/* Gönderim: üretilen low_level_output'un sağlamlaştırılmış hali.
+ *  - ErrorCode birikimlidir: eski bir BUSY biti gerçek bir hatayı (ör. ETH
+ *    durdurulmuşken) "BUSY" sanıp sonsuza kadar beklemeye yol açar -> her
+ *    denemeden önce temizlenir.
+ *  - TX descriptor'ları boşalmazsa sonsuza kadar beklenmez: 3 denemeden sonra
+ *    paket atılır, tcpip thread'i (ARP/ping) kilitlenmez. */
+static err_t Eth_LinkOutput(struct netif *netif, struct pbuf *p)
+{
+  uint32_t i = 0U;
+  struct pbuf *q = NULL;
+  err_t errval = ERR_OK;
+  ETH_BufferTypeDef Txbuffer[ETH_TX_DESC_CNT];
+  uint32_t busy_tries = 0U;
+
+  (void)netif;
+  memset(Txbuffer, 0, sizeof(Txbuffer));
+
+  for (q = p; q != NULL; q = q->next)
+  {
+    if (i >= ETH_TX_DESC_CNT)
+    {
+      return ERR_IF;
+    }
+    Txbuffer[i].buffer = q->payload;
+    Txbuffer[i].len = q->len;
+    if (i > 0U)
+    {
+      Txbuffer[i - 1U].next = &Txbuffer[i];
+    }
+    if (q->next == NULL)
+    {
+      Txbuffer[i].next = NULL;
+    }
+    i++;
+  }
+
+  TxConfig.Length = p->tot_len;
+  TxConfig.TxBuffer = Txbuffer;
+  TxConfig.pData = p;
+
+  pbuf_ref(p);
+
+  /* Gönderimi tamamlanmış paketleri her seferinde geri ver (yalnızca BUSY'de
+   * değil): descriptor'lar dolmaz, BUSY/bekleme yolu neredeyse hiç çalışmaz. */
+  (void)HAL_ETH_ReleaseTxPacket(&heth);
+
+  do
+  {
+    heth.ErrorCode = HAL_ETH_ERROR_NONE;
+    if (HAL_ETH_Transmit_IT(&heth, &TxConfig) == HAL_OK)
+    {
+      errval = ERR_OK;
+      g_eth_diag.tx_pkts++;
+    }
+    else if ((HAL_ETH_GetError(&heth) & HAL_ETH_ERROR_BUSY) != 0U)
+    {
+      g_eth_diag.tx_busy_cnt++;
+      g_eth_diag.tx_waiting = 1U;
+      osSemaphoreAcquire(TxPktSemaphore, ETHIF_TX_TIMEOUT);
+      g_eth_diag.tx_waiting = 0U;
+      HAL_ETH_ReleaseTxPacket(&heth);
+      errval = ERR_BUF;
+      if (++busy_tries >= 3U)
+      {
+        pbuf_free(p);
+        errval = ERR_IF;
+        g_eth_diag.tx_drop++;
+      }
+    }
+    else
+    {
+      pbuf_free(p);
+      errval = ERR_IF;
+      g_eth_diag.tx_err++;
+    }
+  } while (errval == ERR_BUF);
+
+  return errval;
+}
+
+/* Alım thread'i: üretilen ethernetif_input + ping algılayınca PE4 HIGH. */
+static void Eth_InputThread(void *argument)
+{
+  struct pbuf *p = NULL;
+  struct netif *netif = (struct netif *)argument;
+
+  for (;;)
+  {
+    if (osSemaphoreAcquire(RxPktSemaphore, TIME_WAITING_FOR_INPUT) == osOK)
+    {
+      for (;;)
+      {
+        rx_seg_t *seg = NULL;
+        HAL_StatusTypeDef st = HAL_ERROR;
+
+        xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
+        if (RxAllocStatus != RX_ALLOC_OK)
+        {
+          RxAllocStatus = RX_ALLOC_OK;   /* tamponlar hemen geri verildiği için tekrar dene */
+        }
+        st = HAL_ETH_ReadData(&heth, (void **)&seg);
+        Eth_FixRxTail();
+        p = NULL;
+        if ((st == HAL_OK) && (seg != NULL))
+        {
+          uint32_t total = 0U;
+          for (rx_seg_t *s2 = seg; s2 != NULL; s2 = s2->next) total += s2->len;
+          if ((total > 0U) && (total <= 0xFFFFU))
+          {
+            p = pbuf_alloc(PBUF_RAW, (u16_t)total, PBUF_POOL);
+            if (p == NULL) p = pbuf_alloc(PBUF_RAW, (u16_t)total, PBUF_RAM);
+            if (p != NULL)
+            {
+              uint32_t off = 0U;
+              for (rx_seg_t *s2 = seg; s2 != NULL; s2 = s2->next)
+              {
+                (void)pbuf_take_at(p, s2->data, (u16_t)s2->len, (u16_t)off);
+                off += s2->len;
+              }
+            }
+          }
+          Eth_RxSegFreeChain(seg);       /* DMA tamponu hemen sürücüye geri */
+          if (p == NULL) g_eth_diag.rx_drop++;
+        }
+        xSemaphoreGive(s_rx_mutex);
+
+        if (st != HAL_OK)
+        {
+          break;                         /* hazır çerçeve kalmadı */
+        }
+        if (p != NULL)
+        {
+          g_eth_diag.rx_pkts++;
+          if (Eth_IsPingRequest(p, netif))
+          {
+            g_ping_last_tick = xTaskGetTickCount();
+            g_ping_count++;
+#if PING_OUT_ENABLE
+            PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
+#endif
+          }
+          if (netif->input(p, netif) != ERR_OK)
+          {
+            pbuf_free(p);
+          }
+        }
+      }
+    }
+  }
+}
+
+/* Kablo çıkarılıp takılınca ETH'yi temiz başlat.
+ * HAL_ETH_Stop_IT/Start_IT TX descriptor kayıtlarını (PacketAddress,
+ * BuffersInUse) ve RX descriptor'larındaki tamponları sıfırlamaz: yeniden
+ * başlatınca DMA ile HAL'in descriptor sırası kayar, birkaç paketten sonra
+ * gönderim/alım durur. Burada bekleyen her şey serbest bırakılır ve MAC/DMA
+ * HAL_ETH_Init ile (yazılım reset dahil) baştan kurulur.
+ * TCPIP core kilidi tutulurken çağrılmalı (low_level_output aynı anda çalışmasın). */
+static void Eth_RestartLocked(uint32_t speed, uint32_t duplex);
+
+/* Yeniden kurulum sırasında: EthIf thread'i RX listesine dokunamaz (s_rx_mutex),
+ * ETH kesmesi de kapalıdır (yarım kurulmuş durumda gState/DMA'ya dokunmasın). */
+static void Eth_Restart(uint32_t speed, uint32_t duplex)
+{
+  xSemaphoreTake(s_rx_mutex, portMAX_DELAY);
+  HAL_NVIC_DisableIRQ(ETH_IRQn);
+  __DSB();
+  __ISB();
+  Eth_RestartLocked(speed, duplex);
+  HAL_NVIC_EnableIRQ(ETH_IRQn);
+  xSemaphoreGive(s_rx_mutex);
+}
+
+static void Eth_RestartLocked(uint32_t speed, uint32_t duplex)
+{
+  ETH_MACConfigTypeDef MACConf = {0};
+
+  if (heth.gState == HAL_ETH_STATE_STARTED)
+  {
+    HAL_ETH_Stop_IT(&heth);
+  }
+
+  /* Gönderilmeyi bekleyen TX paketlerini lwIP'ye geri ver */
+  for (uint32_t i = 0U; i < ETH_TX_DESC_CNT; i++)
+  {
+    if (heth.TxDescList.PacketAddress[i] != NULL)
+    {
+      HAL_ETH_TxFreeCallback(heth.TxDescList.PacketAddress[i]);
+      heth.TxDescList.PacketAddress[i] = NULL;
+    }
+  }
+  memset(&heth.TxDescList, 0, sizeof(heth.TxDescList));
+
+  /* RX: ETH durdu, EthIf kilitli (s_rx_mutex): tüm DMA tamponları boşta */
+  for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
+  {
+    DMARxDscrTab[i].BackupAddr0 = 0U;
+  }
+  for (uint32_t i = 0U; i < ETH_RX_SEG_CNT; i++)
+  {
+    s_rx_seg[i].used = 0U;
+  }
+  heth.RxDescList.pRxStart = NULL;
+  heth.RxDescList.pRxEnd = NULL;
+  heth.RxDescList.RxDescCnt = 0U;
+  heth.RxDescList.RxDataLength = 0U;
+  RxAllocStatus = RX_ALLOC_OK;
+
+  /* MAC/DMA yazılım reset + descriptor listeleri (gState READY: MspInit tekrar çağrılmaz) */
+  {
+    HAL_StatusTypeDef st = HAL_ERROR;
+    for (uint32_t tries = 0U; (tries < 3U) && (st != HAL_OK); tries++)
+    {
+      heth.gState = HAL_ETH_STATE_READY;
+      st = HAL_ETH_Init(&heth);
+    }
+    if (st != HAL_OK)
+    {
+      g_eth_diag.mac_init_ok = 0U;
+      g_eth_diag.restart_fail++;
+      heth.gState = HAL_ETH_STATE_READY;   /* ERROR'da bırakma: kesme "kurtarması" başlatmasın */
+      return;
+    }
+  }
+
+  HAL_ETH_GetMACConfig(&heth, &MACConf);
+  MACConf.DuplexMode = duplex;
+  MACConf.Speed = speed;
+  MACConf.CarrierSenseDuringTransmit = ENABLE;   /* DCRS=1, bkz. PHY_INIT_DIAG */
+  HAL_ETH_SetMACConfig(&heth, &MACConf);
+  HAL_ETH_Start_IT(&heth);
+  Eth_FixRxTail();
+  g_eth_diag.restarts++;
+}
+
+/* Link takibi: üretilen ethernet_link_thread döngüsünün sağlamlaştırılmış hali.
+ *  - MDIO okuma hatası link'i düşürmez (eskiden ETH gereksiz yere durup
+ *    yeniden başlıyordu).
+ *  - Kablo takılınca ETH temiz şekilde yeniden kurulur (Eth_Restart).
+ *  - Tüm netif/ETH işlemleri TCPIP core kilidi altında. */
+#define ETH_RX_STALL_MS   10000U   /* bu süre hiç paket alınmazsa ETH yeniden kurulur */
+
+static void Eth_LinkLoop(struct netif *netif)
+{
+  int32_t PHYLinkState;
+  uint32_t speed = 0U, duplex = 0U, linkchanged;
+  uint32_t loop_cnt = 0U, last_rx = 0U, idle_ms = 0U, ucast_at_last_rx = 0U;
+
+  for (;;)
+  {
+    /* Saniyede bir PHY durumunu oku (MDIO yalnızca bu thread'den) */
+    if ((++loop_cnt % 10U) == 0U)
+    {
+      uint32_t v = 0U, a = DP83848.DevAddr;
+      (void)ETH_PHY_IO_ReadReg(a, 0x01U, &v);   /* link biti latch'li: 2. okuma güncel */
+      if (ETH_PHY_IO_ReadReg(a, 0x01U, &v) == 0) g_eth_diag.bmsr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x00U, &v) == 0) g_eth_diag.bmcr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x10U, &v) == 0) g_eth_diag.physts = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x17U, &v) == 0) g_eth_diag.rbr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x14U, &v) == 0) g_eth_diag.phy_fcscr = v;
+      if (ETH_PHY_IO_ReadReg(a, 0x15U, &v) == 0) g_eth_diag.phy_recr = v;
+    }
+
+    /* Alım durması: link açık ama ETH_RX_STALL_MS boyunca hiç paket yok.
+     * Durma anının MAC/MTL/DMA kaydını al, sonra ETH'yi temiz kur (kablo
+     * çıkar-tak ile aynı yol). */
+    if (netif_is_link_up(netif))
+    {
+      if (g_eth_diag.rx_pkts != last_rx)
+      {
+        last_rx = g_eth_diag.rx_pkts;
+        idle_ms = 0U;
+        ucast_at_last_rx = heth.Instance->MMCRUPGR;
+      }
+      else if ((idle_ms += 100U) >= ETH_RX_STALL_MS)
+      {
+        uint32_t rxo = 0U;
+        for (uint32_t i = 0U; i < ETH_RX_DESC_CNT; i++)
+        {
+          if ((DMARxDscrTab[i].DESC3 & ETH_DMARXNDESCRF_OWN) != 0U) rxo |= (1UL << i);
+        }
+        g_eth_diag.stall_dmadsr  = heth.Instance->DMADSR;
+        g_eth_diag.stall_dmacsr  = heth.Instance->DMACSR;
+        g_eth_diag.stall_macdr   = heth.Instance->MACDR;
+        g_eth_diag.stall_mtlrqdr = heth.Instance->MTLRQDR;
+        g_eth_diag.stall_ucast   = heth.Instance->MMCRUPGR - ucast_at_last_rx;
+        g_eth_diag.stall_rx_own  = rxo;
+        g_eth_diag.stall_restarts++;
+        LOCK_TCPIP_CORE();
+        Eth_Restart(g_eth_diag.speed_100m ? ETH_SPEED_100M : ETH_SPEED_10M,
+                    g_eth_diag.full_duplex ? ETH_FULLDUPLEX_MODE : ETH_HALFDUPLEX_MODE);
+        UNLOCK_TCPIP_CORE();
+        idle_ms = 0U;
+        ucast_at_last_rx = heth.Instance->MMCRUPGR;
+      }
+    }
+    else
+    {
+      idle_ms = 0U;
+    }
+
+    PHYLinkState = DP83848_GetLinkState(&DP83848);
+    linkchanged = 0U;
+
+    if (PHYLinkState < 0)
+    {
+      g_eth_diag.link_read_err++;
+    }
+    else if (netif_is_link_up(netif) && (PHYLinkState == DP83848_STATUS_LINK_DOWN))
+    {
+      g_eth_diag.link_up = 0U;
+      g_eth_diag.link_changes++;
+      LOCK_TCPIP_CORE();
+      netif_set_down(netif);
+      netif_set_link_down(netif);
+      HAL_ETH_Stop_IT(&heth);
+      UNLOCK_TCPIP_CORE();
+    }
+    else if (!netif_is_link_up(netif) && (PHYLinkState > DP83848_STATUS_LINK_DOWN))
+    {
+      switch (PHYLinkState)
+      {
+      case DP83848_STATUS_100MBITS_FULLDUPLEX:
+        duplex = ETH_FULLDUPLEX_MODE; speed = ETH_SPEED_100M; linkchanged = 1U; break;
+      case DP83848_STATUS_100MBITS_HALFDUPLEX:
+        duplex = ETH_HALFDUPLEX_MODE; speed = ETH_SPEED_100M; linkchanged = 1U; break;
+      case DP83848_STATUS_10MBITS_FULLDUPLEX:
+        duplex = ETH_FULLDUPLEX_MODE; speed = ETH_SPEED_10M;  linkchanged = 1U; break;
+      case DP83848_STATUS_10MBITS_HALFDUPLEX:
+        duplex = ETH_HALFDUPLEX_MODE; speed = ETH_SPEED_10M;  linkchanged = 1U; break;
+      default:
+        break;
+      }
+
+      if (linkchanged != 0U)
+      {
+        g_eth_diag.link_up = 1U;
+        g_eth_diag.link_changes++;
+        g_eth_diag.speed_100m = (speed == ETH_SPEED_100M) ? 1U : 0U;
+        g_eth_diag.full_duplex = (duplex == ETH_FULLDUPLEX_MODE) ? 1U : 0U;
+        App_Log("[ETH] Link UP: %s %s\r\n", (speed == ETH_SPEED_100M) ? "100M" : "10M",
+                (duplex == ETH_FULLDUPLEX_MODE) ? "Full" : "Half");
+        LOCK_TCPIP_CORE();
+        Eth_Restart(speed, duplex);
+        netif_set_up(netif);
+        netif_set_link_up(netif);
+        UNLOCK_TCPIP_CORE();
+      }
+    }
+
+    osDelay(100);
+  }
+}
+
+
 /**
   * @brief  Ethernet/PHY durumunu seri loga yazar (teşhis için).
   *         DP83848 register'ları: BMCR(0x00) BMSR(0x01) PHYID(0x02/0x03)
@@ -1187,6 +1478,10 @@ void HAL_ETH_TxFreeCallback(uint32_t * buff)
 void Eth_DiagSnapshot(void)
 {
   uint32_t txo = 0U, rxo = 0U;
+  if ((heth.Instance == NULL) || (g_eth_diag.mac_init_ok == 0U))
+  {
+    return;   /* ETH henüz kurulmadı: register'lara dokunma */
+  }
   for (uint32_t i = 0U; i < ETH_TX_DESC_CNT; i++)
   {
     if ((DMATxDscrTab[i].DESC3 & ETH_DMATXNDESCRF_OWN) != 0U) txo |= (1UL << i);
@@ -1210,11 +1505,13 @@ void Eth_DiagSnapshot(void)
   g_eth_diag.macpfr       = heth.Instance->MACPFR;
   g_eth_diag.macdr        = heth.Instance->MACDR;
   g_eth_diag.mtlrqdr      = heth.Instance->MTLRQDR;
+  g_eth_diag.rx_desc_cur  = heth.Instance->DMACCARDR;
+  g_eth_diag.rx_desc_tail = heth.Instance->DMACRDTPR;
   g_eth_diag.mtl_rx_miss  = heth.Instance->MTLRQMPOCR;
   g_eth_diag.dma_rx_miss  = heth.Instance->DMACMFCR;
+  g_eth_diag.mmc_rx_ucast = heth.Instance->MMCRUPGR;
   g_eth_diag.mmc_rx_crc   = heth.Instance->MMCRCRCEPR;
   g_eth_diag.mmc_rx_align = heth.Instance->MMCRAEPR;
-  g_eth_diag.mmc_rx_ucast = heth.Instance->MMCRUPGR;
 }
 
 void Eth_LogStatus(void)

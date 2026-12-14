@@ -28,23 +28,7 @@
 #error "CubeMX FREERTOS ayarlarinda USE_TRACE_FACILITY ve GENERATE_RUN_TIME_STATS etkin olmali"
 #endif
 
-/* -------------------------------------------------------------------------
- * Run-time stats saat kaynağı (FreeRTOSConfig.h'de CubeMX tarafından
- * portCONFIGURE_TIMER_FOR_RUN_TIMER_STATS / portGET_RUN_TIME_COUNTER_VALUE
- * makrolarına bağlanır). freertos.c'deki __weak versiyonları ezer.
- * ------------------------------------------------------------------------- */
-void configureTimerForRunTimeStats(void)
-{
-  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;  /* DWT'yi aç */
-  DWT->LAR = 0xC5ACCE55U;                          /* Cortex-M7: DWT kilidini aç */
-  DWT->CYCCNT = 0U;
-  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-}
-
-unsigned long getRunTimeCounterValue(void)
-{
-  return DWT->CYCCNT;
-}
+/* Run-time stats saat kaynağı (DWT->CYCCNT): app_main.c */
 
 /* ------------------------------------------------------------------------- */
 

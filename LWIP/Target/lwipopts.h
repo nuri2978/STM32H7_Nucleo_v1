@@ -127,9 +127,9 @@
 #endif
 
 #undef  MEM_SIZE
-#define MEM_SIZE                (64 * 1024)   /* RX kopyaları + TCP gönderim tamponları (geniş pay) */
+#define MEM_SIZE                (64 * 1024)   /* web: TCP gönderim tamponları (geniş pay) */
 
-/* 2) netconn_set_recvtimeout() için: takılan istemci sunucuyu kilitlemesin */
+/* 2) netconn_set_recvtimeout(): takılan istemci web sunucusunu kilitlemesin */
 #undef  LWIP_SO_RCVTIMEO
 #define LWIP_SO_RCVTIMEO        1
 
@@ -138,35 +138,41 @@
 #undef  TCPIP_THREAD_STACKSIZE
 #define TCPIP_THREAD_STACKSIZE  8192
 
-/* 4) Geniş TCP tamponları ve havuzlar (sınırda değil, rahat payla) */
+/* 4) Web sunucusu için TCP tamponları ve havuzlar (rahat payla) */
 #undef  TCP_MSS
-#define TCP_MSS                 1460
+#define TCP_MSS                  1460
 #undef  TCP_SND_BUF
-#define TCP_SND_BUF             (4 * TCP_MSS)
+#define TCP_SND_BUF              (4 * TCP_MSS)
 #undef  TCP_WND
-#define TCP_WND                 (4 * TCP_MSS)
+#define TCP_WND                  (4 * TCP_MSS)
 #undef  TCP_SND_QUEUELEN
-#define TCP_SND_QUEUELEN        ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
+#define TCP_SND_QUEUELEN         ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
 #undef  TCP_SNDLOWAT
-#define TCP_SNDLOWAT            LWIP_MIN(LWIP_MAX(((TCP_SND_BUF) / 2), (2 * TCP_MSS) + 1), (TCP_SND_BUF) - 1)
+#define TCP_SNDLOWAT             LWIP_MIN(LWIP_MAX(((TCP_SND_BUF) / 2), (2 * TCP_MSS) + 1), (TCP_SND_BUF) - 1)
 #undef  TCP_SNDQUEUELOWAT
-#define TCP_SNDQUEUELOWAT       LWIP_MAX(((TCP_SND_QUEUELEN) / 2), 5)
+#define TCP_SNDQUEUELOWAT        LWIP_MAX(((TCP_SND_QUEUELEN) / 2), 5)
 #undef  TCP_WND_UPDATE_THRESHOLD
 #define TCP_WND_UPDATE_THRESHOLD LWIP_MIN((TCP_WND / 4), (TCP_MSS * 4))
-#define MEMP_NUM_TCP_SEG        32
-#define MEMP_NUM_TCP_PCB        10
-#define MEMP_NUM_NETCONN        12
-#define MEMP_NUM_NETBUF         8
+#undef  MEMP_NUM_TCP_SEG
+#define MEMP_NUM_TCP_SEG         32
+#undef  MEMP_NUM_TCP_PCB
+#define MEMP_NUM_TCP_PCB         10
+#undef  MEMP_NUM_NETCONN
+#define MEMP_NUM_NETCONN         12
+#undef  MEMP_NUM_NETBUF
+#define MEMP_NUM_NETBUF          8
+#undef  MEMP_NUM_TCPIP_MSG_INPKT
 #define MEMP_NUM_TCPIP_MSG_INPKT 16
-#define MEMP_NUM_PBUF           32
+#undef  MEMP_NUM_PBUF
+#define MEMP_NUM_PBUF            32
 #undef  TCPIP_MBOX_SIZE
-#define TCPIP_MBOX_SIZE         16
+#define TCPIP_MBOX_SIZE          16
 #undef  DEFAULT_TCP_RECVMBOX_SIZE
 #define DEFAULT_TCP_RECVMBOX_SIZE 16
 #undef  DEFAULT_UDP_RECVMBOX_SIZE
 #define DEFAULT_UDP_RECVMBOX_SIZE 16
 #undef  DEFAULT_ACCEPTMBOX_SIZE
-#define DEFAULT_ACCEPTMBOX_SIZE 16
+#define DEFAULT_ACCEPTMBOX_SIZE  16
 
 /* USER CODE END 1 */
 

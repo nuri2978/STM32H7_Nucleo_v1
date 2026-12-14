@@ -1208,11 +1208,14 @@ static void ETH_UpdateDescriptor(ETH_HandleTypeDef *heth)
 
   if (heth->RxDescList.RxBuildDescCnt != desccount)
   {
-    /* Set the tail pointer index */
-    tailidx = (descidx + 1U) % ETH_RX_DESC_CNT;
+    /* Set the tail pointer index
+     * [Proje yaması, ST'nin güncel HAL'inden]: tail = son doldurulan descriptor.
+     * Eski "(descidx + 1)" DMA'ya yalnızca tek descriptor bırakıyor, henüz
+     * doldurulmamış descriptor'a erişim izni veriyordu (paket kaybı/bozulma). */
+    tailidx = (ETH_RX_DESC_CNT + descidx - 1U) % ETH_RX_DESC_CNT;
 
-    /* DMB instruction to avoid race condition */
-    __DMB();
+    /* DSB instruction to avoid race condition (descriptor yazımları tail'den önce bitsin) */
+    __DSB();
 
     /* Set the Tail pointer address */
     WRITE_REG(heth->Instance->DMACRDTPR, ((uint32_t)(heth->Init.RxDesc + (tailidx))));
@@ -2989,12 +2992,20 @@ static void ETH_DMATxDescListInit(ETH_HandleTypeDef *heth)
     WRITE_REG(dmatxdesc->DESC1, 0x0U);
     WRITE_REG(dmatxdesc->DESC2, 0x0U);
     WRITE_REG(dmatxdesc->DESC3, 0x0U);
+    WRITE_REG(dmatxdesc->BackupAddr0, 0x0U);   /* [Proje yaması, ST güncel HAL] */
+    WRITE_REG(dmatxdesc->BackupAddr1, 0x0U);
 
     WRITE_REG(heth->TxDescList.TxDesc[i], (uint32_t)dmatxdesc);
 
+    /* Clear the entry in the in-use array. [Proje yaması, ST güncel HAL] */
+    heth->TxDescList.PacketAddress[i] = NULL;
   }
 
   heth->TxDescList.CurTxDesc = 0;
+  /* [Proje yaması, ST güncel HAL] yeniden init'te eski sayaçlar kalmasın */
+  heth->TxDescList.CurrentPacketAddress = NULL;
+  heth->TxDescList.BuffersInUse = 0;
+  heth->TxDescList.releaseIndex = 0;
 
   /* Set Transmit Descriptor Ring Length */
   WRITE_REG(heth->Instance->DMACTDRLR, (ETH_TX_DESC_CNT - 1U));
@@ -3039,6 +3050,11 @@ static void ETH_DMARxDescListInit(ETH_HandleTypeDef *heth)
   WRITE_REG(heth->RxDescList.RxBuildDescIdx, 0U);
   WRITE_REG(heth->RxDescList.RxBuildDescCnt, 0U);
   WRITE_REG(heth->RxDescList.ItMode, 0U);
+  /* [Proje yaması, ST güncel HAL] yarım kalmış paket bilgisi temizlensin */
+  WRITE_REG(heth->RxDescList.RxDataLength, 0U);
+  WRITE_REG(heth->RxDescList.pRxLastRxDesc, 0U);
+  heth->RxDescList.pRxStart = NULL;
+  heth->RxDescList.pRxEnd   = NULL;
 
   /* Set Receive Descriptor Ring Length */
   WRITE_REG(heth->Instance->DMACRDRLR, ((uint32_t)(ETH_RX_DESC_CNT - 1U)));
