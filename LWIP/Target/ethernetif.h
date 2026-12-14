@@ -80,6 +80,7 @@ typedef struct
   uint32_t restarts;      /* kablo takılınca ETH'nin temiz yeniden başlatılma sayısı */
   uint32_t restart_fail;  /* yeniden başlatmada HAL_ETH_Init hatası */
   uint32_t rx_null_buf;   /* tamponsuz RX descriptor okundu (yok sayıldı) */
+  uint32_t rx_drop;       /* lwIP belleği yetmediği için atılan alım paketi */
 } eth_diag_t;
 
 /** Ping göstergesi (PE4): son ping anı ve sayısı */

@@ -613,26 +613,38 @@ void ethernetif_input(void* argument)
   {
     if (osSemaphoreAcquire(RxPktSemaphore, TIME_WAITING_FOR_INPUT) == osOK)
     {
-      do
+      while ((p = low_level_input(netif)) != NULL)
       {
-        p = low_level_input( netif );
-        if (p != NULL)
+        /* Paketi lwIP heap'ine kopyala ve DMA tamponunu hemen havuza geri ver.
+         * Zero-copy tamponlar lwIP içinde (TCP kuyrukları, kabul bekleyen
+         * bağlantılar) tutulursa 12'lik RX havuzu tükenir, RX descriptor'ları
+         * doldurulamaz ve kart ACK dahil hiçbir paket alamaz: TCP/web kilitlenir. */
+        struct pbuf *q = pbuf_alloc(PBUF_RAW, p->tot_len, PBUF_RAM);
+        if (q != NULL)
         {
-          g_eth_diag.rx_pkts++;
-          if (Eth_IsPingRequest(p, netif))
-          {
-            g_ping_last_tick = xTaskGetTickCount();
-            g_ping_count++;
-#if PING_OUT_ENABLE
-            PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
-#endif
-          }
-          if (netif->input( p, netif) != ERR_OK )
-          {
-            pbuf_free(p);
-          }
+          (void)pbuf_copy(q, p);
         }
-      } while(p!=NULL);
+        pbuf_free(p);
+        if (q == NULL)
+        {
+          g_eth_diag.rx_drop++;      /* lwIP belleği dolu: paket atıldı, RX devam eder */
+          continue;
+        }
+
+        g_eth_diag.rx_pkts++;
+        if (Eth_IsPingRequest(q, netif))
+        {
+          g_ping_last_tick = xTaskGetTickCount();
+          g_ping_count++;
+#if PING_OUT_ENABLE
+          PING_OUT_GPIO_Port->BSRR = PING_OUT_Pin;   /* PE4 HIGH */
+#endif
+        }
+        if (netif->input(q, netif) != ERR_OK)
+        {
+          pbuf_free(q);
+        }
+      }
     }
   }
 }

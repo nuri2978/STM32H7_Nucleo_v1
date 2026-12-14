@@ -127,7 +127,7 @@
 #endif
 
 #undef  MEM_SIZE
-#define MEM_SIZE                (24 * 1024)
+#define MEM_SIZE                (48 * 1024)   /* RX kopyaları + TCP gönderim tamponları */
 
 /* 2) netconn_set_recvtimeout() için: takılan istemci sunucuyu kilitlemesin */
 #undef  LWIP_SO_RCVTIMEO
