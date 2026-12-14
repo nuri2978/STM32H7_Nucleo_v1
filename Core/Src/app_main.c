@@ -172,7 +172,7 @@ void App_Start(void)
   Monitor_Start();
   HttpServer_Start();
 
-  ok = xTaskCreate(HeartbeatTask, "Heartbeat", 256, NULL,
+  ok = xTaskCreate(HeartbeatTask, "Heartbeat", 512, NULL,
                    (UBaseType_t)osPriorityBelowNormal, NULL);
   configASSERT(ok == pdPASS);
 

@@ -29,6 +29,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app_main.h"
+#include "stm32h7xx_it.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -71,6 +72,7 @@ void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 /* Hook prototypes */
 void configureTimerForRunTimeStats(void);
 unsigned long getRunTimeCounterValue(void);
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName);
 
 /* USER CODE BEGIN 1 */
 /* configureTimerForRunTimeStats() ve getRunTimeCounterValue()
@@ -141,5 +143,18 @@ void StartDefaultTask(void *argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
+/* Stack taşması: task adını doğrudan UART4'e yaz ve dur (printf kullanmaz,
+ * çünkü taşan task'ın stack'i güvenilir değil). */
+void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
+{
+  (void)xTask;
+  taskDISABLE_INTERRUPTS();
+  Fault_Puts("\r\n[FAULT] Stack tasmasi: ");
+  Fault_Puts((const char *)pcTaskName);
+  Fault_Puts("\r\n");
+  for (;;)
+  {
+  }
+}
 
 /* USER CODE END Application */

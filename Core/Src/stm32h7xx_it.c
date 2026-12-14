@@ -32,6 +32,65 @@ extern TIM_HandleTypeDef htim6;
 
 /* USER CODE BEGIN EV */
 
+/* ---- Fault raporlama (UART4, polling, printf/HAL kullanmaz) ------------- */
+void Fault_Puts(const char *s)
+{
+  while (*s != '\0')
+  {
+    uint32_t n = 100000U;
+    while (((UART4->ISR & USART_ISR_TXE_TXFNF) == 0U) && (--n != 0U)) { }
+    UART4->TDR = (uint8_t)*s++;
+  }
+  {
+    uint32_t n = 100000U;
+    while (((UART4->ISR & USART_ISR_TC) == 0U) && (--n != 0U)) { }
+  }
+}
+
+static void Fault_PutHex(const char *name, uint32_t v)
+{
+  static const char hex[] = "0123456789ABCDEF";
+  char buf[12];
+  buf[0] = '=';
+  for (int i = 0; i < 8; i++)
+  {
+    buf[1 + i] = hex[(v >> (28 - 4 * i)) & 0xFU];
+  }
+  buf[9] = ' ';
+  buf[10] = '\0';
+  Fault_Puts(name);
+  Fault_Puts(buf);
+}
+
+/* sp: kesme anında yığına atılan çerçeve (r0-r3, r12, lr, pc, xpsr) */
+void Fault_Report(uint32_t *sp, uint32_t exc_lr) __attribute__((used));
+void Fault_Report(uint32_t *sp, uint32_t exc_lr)
+{
+  Fault_Puts("\r\n[FAULT] HardFault  ");
+  Fault_PutHex("PC", sp[6]);
+  Fault_PutHex("LR", sp[5]);
+  Fault_PutHex("SP", (uint32_t)sp);
+  Fault_PutHex("EXC_RETURN", exc_lr);
+  Fault_Puts("\r\n[FAULT] ");
+  Fault_PutHex("CFSR", SCB->CFSR);
+  Fault_PutHex("HFSR", SCB->HFSR);
+  Fault_PutHex("MMFAR", SCB->MMFAR);
+  Fault_PutHex("BFAR", SCB->BFAR);
+  Fault_Puts("\r\n[FAULT] Task: ");
+  if ((exc_lr & 0x4U) != 0U && xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
+  {
+    Fault_Puts(pcTaskGetName(NULL));
+  }
+  else
+  {
+    Fault_Puts("(kesme / scheduler oncesi)");
+  }
+  Fault_Puts("\r\nPC adresini CubeIDE'de .map/.list dosyasinda arayin.\r\n");
+  for (;;)
+  {
+  }
+}
+
 /* USER CODE END EV */
 
 /******************************************************************************/
@@ -55,10 +114,18 @@ void NMI_Handler(void)
 /**
   * @brief This function handles Hard fault interrupt.
   */
-void HardFault_Handler(void)
+__attribute__((naked)) void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-
+  __asm volatile
+  (
+    " tst lr, #4            \n"
+    " ite eq                \n"
+    " mrseq r0, msp         \n"
+    " mrsne r0, psp         \n"
+    " mov r1, lr            \n"
+    " b Fault_Report        \n"
+  );
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {

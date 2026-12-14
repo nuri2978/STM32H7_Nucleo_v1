@@ -228,7 +228,7 @@ static void handle_led(struct netconn *conn, const char *query)
     return;
   }
 
-  App_Log("[WEB] LD%d -> %s\r\n", id, Led_Get(led) ? "ON" : "OFF");
+  App_Log("[WEB] MCU_LED_1 (id=%d) -> %s\r\n", id, Led_Get(led) ? "ON" : "OFF");
 
   jbuf_t jb = { s_json, sizeof(s_json), 0 };
   jb_printf(&jb, "{\"ok\":true,");

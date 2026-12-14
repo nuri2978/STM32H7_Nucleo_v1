@@ -40,7 +40,8 @@ void DebugMon_Handler(void);
 void TIM6_DAC_IRQHandler(void);
 void ETH_IRQHandler(void);
 /* USER CODE BEGIN EFP */
-
+/** Fault/stack taşması durumunda UART4'e (USB-UART) polling ile metin yazar. */
+void Fault_Puts(const char *s);
 /* USER CODE END EFP */
 
 #ifdef __cplusplus
