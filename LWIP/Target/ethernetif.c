@@ -235,7 +235,9 @@ static void low_level_init(struct netif *netif)
   ETH_MACConfigTypeDef MACConf = {0};
   /* Start ETH HAL Init */
 
-   uint8_t MACAddr[6] ;
+  /* static: HAL yalnızca adresi saklar; Eth_Restart HAL_ETH_Init'i tekrar çağırınca
+   * yerel (stack) dizi geçersiz olur ve MAC'e rastgele adres yazılırdı. */
+  static uint8_t MACAddr[6];
   heth.Instance = ETH;
   MACAddr[0] = 0x00;
   MACAddr[1] = 0x80;
