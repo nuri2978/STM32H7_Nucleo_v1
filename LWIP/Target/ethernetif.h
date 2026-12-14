@@ -78,6 +78,8 @@ typedef struct
   uint32_t link_changes;  /* link UP/DOWN geçiş sayısı */
   uint32_t link_read_err; /* PHY okuma hatası sayısı (link düşürülmez) */
   uint32_t restarts;      /* kablo takılınca ETH'nin temiz yeniden başlatılma sayısı */
+  uint32_t restart_fail;  /* yeniden başlatmada HAL_ETH_Init hatası */
+  uint32_t rx_null_buf;   /* tamponsuz RX descriptor okundu (yok sayıldı) */
 } eth_diag_t;
 
 /** Ethernet durumunu g_eth_diag'a kopyalar (MDIO kullanmaz, hızlı). */

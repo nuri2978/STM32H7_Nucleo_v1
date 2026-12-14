@@ -949,10 +949,20 @@ static void Eth_Restart(uint32_t speed, uint32_t duplex)
   RxAllocStatus = RX_ALLOC_OK;
 
   /* MAC/DMA yazılım reset + descriptor listeleri (gState READY: MspInit tekrar çağrılmaz) */
-  if (HAL_ETH_Init(&heth) != HAL_OK)
   {
-    g_eth_diag.mac_init_ok = 0U;
-    return;
+    HAL_StatusTypeDef st = HAL_ERROR;
+    for (uint32_t tries = 0U; (tries < 3U) && (st != HAL_OK); tries++)
+    {
+      heth.gState = HAL_ETH_STATE_READY;
+      st = HAL_ETH_Init(&heth);
+    }
+    if (st != HAL_OK)
+    {
+      g_eth_diag.mac_init_ok = 0U;
+      g_eth_diag.restart_fail++;
+      heth.gState = HAL_ETH_STATE_READY;   /* ERROR'da bırakma: kesme "kurtarması" başlatmasın */
+      return;
+    }
   }
 
   HAL_ETH_GetMACConfig(&heth, &MACConf);
@@ -1077,6 +1087,14 @@ void HAL_ETH_RxLinkCallback(void **pStart, void **pEnd, uint8_t *buff, uint16_t 
   struct pbuf **ppStart = (struct pbuf **)pStart;
   struct pbuf **ppEnd = (struct pbuf **)pEnd;
   struct pbuf *p = NULL;
+
+  if (buff == NULL)
+  {
+    /* Tamponu olmayan descriptor (olmamalı): geçersiz adrese yazıp HardFault
+     * olmasın diye paketi yok say. */
+    g_eth_diag.rx_null_buf++;
+    return;
+  }
 
   /* Get the struct pbuf from the buff address. */
   p = (struct pbuf *)(buff - offsetof(RxBuff_t, buff));

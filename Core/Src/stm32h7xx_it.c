@@ -356,7 +356,9 @@ void ETH_IRQHandler(void)
    * bozuk çerçeve) görünce gState'i ERROR yapar; o andan sonra ne alım ne
    * gönderim olur ve ping kesilir. DMA ölümcül hatası (FBE) yoksa geri al. */
   if ((heth.gState == HAL_ETH_STATE_ERROR) &&
-      ((heth.DMAErrorCode & ETH_DMACSR_FBE) == 0U))
+      ((heth.DMAErrorCode & ETH_DMACSR_FBE) == 0U) &&
+      ((heth.Instance->DMACRCR & ETH_DMACRCR_SR) != 0U) &&   /* yalnızca ETH gerçekten */
+      ((heth.Instance->DMACTCR & ETH_DMACTCR_ST) != 0U))     /* çalışıyorken (init hatası değil) */
   {
     g_eth_diag.mac_err_cnt++;
     g_eth_diag.last_err_code = heth.ErrorCode;
