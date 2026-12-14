@@ -497,7 +497,7 @@ static void low_level_init(struct netif *netif)
   else
   {
     /* Kartı kilitlemek yerine (Error_Handler) link'i kapalı bırak; seri
-     * logda sebep görünsün, web/LED çalışmaya devam etsin. */
+     * logda sebep görünsün, LED çalışmaya devam etsin. */
     netif_set_link_down(netif);
     netif_set_down(netif);
   }

@@ -15,8 +15,7 @@ extern "C" {
 
 typedef enum
 {
-  LED_USER = 0,     /* MCU_LED_1 - PB14: link yokken Heartbeat yakıp söndürür,
-                       link varken web'den kontrol edilir */
+  LED_USER = 0,     /* MCU_LED_1 - PB14: Heartbeat durum kodu gösterir */
   LED_COUNT
 } led_id_t;
 

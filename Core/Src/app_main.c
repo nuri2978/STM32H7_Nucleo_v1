@@ -103,7 +103,6 @@ static void log_ip(void)
  *   3 kısa yanıp sönme + ara : DP83848 MDIO'dan bulunamadı (MDC/MDIO/ETH_NRST)
  *   hızlı (5 Hz)             : PHY var, Ethernet link yok (kablo/switch)
  *   yavaş (1 Hz)             : link var, sistem çalışıyor (ping atılabilir)
- *   web'den komut gelince    : LED web'e geçer
  *   1.5 sn yanık + 1 kısa sönme : HardFault        (g_fault'a bakın)
  *   1.5 sn yanık + 2 kısa sönme : stack taşması    (g_fault.task)
  *   1.5 sn yanık + 3 kısa sönme : assert / Error_Handler
