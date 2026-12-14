@@ -173,7 +173,10 @@ Projeyi derlemek için CubeMX gerekmez. Pin, saat veya middleware ayarlarını `
 | 3 kısa yanıp sönme + ara | DP83848 MDIO üzerinden bulunamadı: MDC (PC1), MDIO (PA2), ETH_NRST (PE1), PHY beslemesi/saati |
 | Hızlı (5 Hz) | PHY var, Ethernet link yok: kablo, switch, RJ45/manyetik |
 | Yavaş (1 Hz) | Link var, sistem çalışıyor: ping atılabilir |
-| Sürekli yanık | HardFault veya stack taşması: sistem durdu |
+| 1.5 sn yanık + 1 kısa sönme (tekrarlı) | HardFault: `g_fault` (pc, lr, cfsr, task) |
+| 1.5 sn yanık + 2 kısa sönme (tekrarlı) | Stack taşması: `g_fault.task` taşan task |
+| 1.5 sn yanık + 3 kısa sönme (tekrarlı) | configASSERT / Error_Handler: `g_fault.line`, `g_fault.task` |
+| Hiç değişmeden sürekli yanık veya sönük | Sistem kilitlendi: `g_boot_stage` nerede kaldığını gösterir (1 RTOS başlıyor, 11 REF_CLK testi, 12 HAL_ETH_Init içinde, 13 init döndü, 14 PHY init, 20 LwIP bitti, 30 task'lar başladı, 40 Heartbeat çalışıyor); `g_heartbeat_cnt` artmıyorsa Heartbeat çalışmıyor |
 
 **Debugger ile (UART gerekmez):** CubeIDE'de *Debug* ile çalıştırın, sonra *Suspend* (⏸) yapın.
 - **Window → Show View → Live Expressions** → `g_eth_diag` ekleyin: `mac_init_ok`, `phy_found`, `phy_addr`, `link_up`, `rx_pkts`, `tx_pkts` ve PHY register'ları (`phy_id1` = 0x2000 olmalı, `rbr` bit5 = 1 → RMII modu).

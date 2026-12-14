@@ -131,7 +131,9 @@ void StartDefaultTask(void *argument)
   /* init code for LWIP */
   MX_LWIP_Init();
   /* USER CODE BEGIN StartDefaultTask */
+  g_boot_stage = 20U;   /* LwIP init bitti */
   App_Start();
+  g_boot_stage = 30U;   /* uygulama task'ları başladı */
 
   /* Infinite loop */
   for(;;)
@@ -149,13 +151,10 @@ void vApplicationStackOverflowHook(xTaskHandle xTask, signed char *pcTaskName)
 {
   (void)xTask;
   taskDISABLE_INTERRUPTS();
-  MCU_LED_1_GPIO_Port->BSRR = MCU_LED_1_Pin;   /* LED sürekli yanık = fault */
   Fault_Puts("\r\n[FAULT] Stack tasmasi: ");
   Fault_Puts((const char *)pcTaskName);
   Fault_Puts("\r\n");
-  for (;;)
-  {
-  }
+  Fault_Halt(2U, (const char *)pcTaskName);
 }
 
 /* USER CODE END Application */

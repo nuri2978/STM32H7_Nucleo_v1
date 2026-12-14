@@ -34,6 +34,7 @@
 /* Within 'USER CODE' section, code will be kept by default at each generation */
 /* USER CODE BEGIN 0 */
 #include "app_main.h"
+#include "stm32h7xx_it.h"
 
 /* Teşhis bilgisi: debugger'da (Live Expressions) "g_eth_diag" */
 volatile eth_diag_t g_eth_diag;
@@ -47,7 +48,7 @@ static int32_t      s_phy_init_status = -1;
 #define ETHIF_TX_TIMEOUT (2000U)
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Stack size of the interface thread */
-#define INTERFACE_THREAD_STACK_SIZE ( 350 )
+#define INTERFACE_THREAD_STACK_SIZE ( 512 )
 /* USER CODE END OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Network interface name */
 #define IFNAME0 's'
@@ -238,6 +239,7 @@ static void low_level_init(struct netif *netif)
      * yapıp hızlıca örnekle: 50 MHz varsa seviye sürekli değişir. Sonra
      * HAL_ETH_MspInit pini tekrar ETH alternatif fonksiyonuna alır. */
     GPIO_InitTypeDef gi = {0};
+    g_boot_stage = 11U;   /* low_level_init: REF_CLK testi */
     uint32_t prev, cur, toggles = 0U;
     __HAL_RCC_GPIOA_CLK_ENABLE();
     gi.Pin = GPIO_PIN_1;
@@ -257,7 +259,9 @@ static void low_level_init(struct netif *netif)
   }
   /* USER CODE END MACADDRESS */
 
+  g_boot_stage = 12U;   /* HAL_ETH_Init çağrılıyor */
   hal_eth_init_status = HAL_ETH_Init(&heth);
+  g_boot_stage = 13U;   /* HAL_ETH_Init döndü */
   g_eth_diag.mac_init_ok = (hal_eth_init_status == HAL_OK) ? 1U : 0U;
   if (hal_eth_init_status != HAL_OK)
   {
@@ -318,6 +322,7 @@ static void low_level_init(struct netif *netif)
   attributes.stack_size = INTERFACE_THREAD_STACK_SIZE * 4;
   attributes.priority = osPriorityRealtime;
   osThreadNew(ethernetif_input, netif, &attributes);
+  g_boot_stage = 14U;   /* EthIf thread oluşturuldu, PHY init'e geçiliyor */
 /* USER CODE END OS_THREAD_NEW_CMSIS_RTOS_V2 */
 
 /* USER CODE BEGIN PHY_PRE_CONFIG */

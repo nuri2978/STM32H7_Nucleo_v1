@@ -32,6 +32,7 @@
 #include "ethernetif.h"
 #include "task_monitor.h"
 #include "http_server.h"
+#include "stm32h7xx_it.h"
 
 extern UART_HandleTypeDef huart4;   /* main.c (CubeMX): USB-UART */
 extern struct netif gnetif;         /* lwip.c (CubeMX) */
@@ -66,6 +67,14 @@ void App_Log(const char *fmt, ...)
   HAL_UART_Transmit(&huart4, (uint8_t *)buf, (uint16_t)n, 200);
 
   if (locked) xSemaphoreGive(s_log_mutex);
+}
+
+void App_AssertFailed(int line)
+{
+  g_fault.line = (uint32_t)line;
+  Fault_Puts("\r\n[FAULT] configASSERT\r\n");
+  Fault_Halt(3U, (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) ?
+                 pcTaskGetName(NULL) : "assert");
 }
 
 void App_SetLoad(uint32_t percent)
@@ -104,7 +113,10 @@ void App_LedWebTakeover(void)
  *   hızlı (5 Hz)             : PHY var, Ethernet link yok (kablo/switch)
  *   yavaş (1 Hz)             : link var, sistem çalışıyor (ping atılabilir)
  *   web'den komut gelince    : LED web'e geçer
- *   sürekli YANIK            : HardFault / stack taşması (sistem durdu) */
+ *   1.5 sn yanık + 1 kısa sönme : HardFault        (g_fault'a bakın)
+ *   1.5 sn yanık + 2 kısa sönme : stack taşması    (g_fault.task)
+ *   1.5 sn yanık + 3 kısa sönme : assert / Error_Handler
+ *   hiç değişmeden sürekli yanık/sönük : sistem kilitlendi (g_boot_stage) */
 static void HeartbeatTask(void *argument)
 {
   (void)argument;
@@ -112,8 +124,10 @@ static void HeartbeatTask(void *argument)
   uint32_t diag_cnt = 0U;
   uint32_t tick = 0U;
 
+  g_boot_stage = 40U;    /* Heartbeat çalışıyor */
   for (;;)
   {
+    g_heartbeat_cnt++;
     bool link = netif_is_link_up(&gnetif);
     if (link != link_prev)
     {
@@ -200,8 +214,10 @@ void App_Start(void)
   Monitor_Start();
   HttpServer_Start();
 
+  /* En yüksek öncelik: başka bir task işlemciyi kilitlese bile LED durum
+   * göstermeye devam etsin. Çoğu zaman uyuduğu için diğerlerini etkilemez. */
   ok = xTaskCreate(HeartbeatTask, "Heartbeat", 512, NULL,
-                   (UBaseType_t)osPriorityBelowNormal, NULL);
+                   (UBaseType_t)osPriorityRealtime1, NULL);
   configASSERT(ok == pdPASS);
 
   ok = xTaskCreate(LoadGenTask, "LoadGen", 256, NULL,

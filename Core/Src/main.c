@@ -23,7 +23,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "stm32h7xx_it.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -109,6 +109,7 @@ int main(void)
 
   /* USER CODE END 2 */
 
+  g_boot_stage = 1U;    /* donanım init bitti, RTOS başlıyor */
   /* Init scheduler */
   osKernelInitialize();
 
@@ -357,10 +358,7 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
-  __disable_irq();
-  while (1)
-  {
-  }
+  Fault_Halt(3U, "Error_Handler");
   /* USER CODE END Error_Handler_Debug */
 }
 

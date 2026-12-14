@@ -32,6 +32,10 @@ extern TIM_HandleTypeDef htim6;
 
 /* USER CODE BEGIN EV */
 
+volatile fault_info_t g_fault;
+volatile uint32_t g_boot_stage;
+volatile uint32_t g_heartbeat_cnt;
+
 /* ---- Fault raporlama (UART4, polling, printf/HAL kullanmaz) ------------- */
 void Fault_Puts(const char *s)
 {
@@ -62,11 +66,55 @@ static void Fault_PutHex(const char *name, uint32_t v)
   Fault_Puts(buf);
 }
 
+static void Fault_DelayMs(uint32_t ms)
+{
+  uint32_t start = DWT->CYCCNT;
+  uint32_t cyc = ms * (SystemCoreClock / 1000U);
+  while ((DWT->CYCCNT - start) < cyc) { }
+}
+
+void Fault_Halt(uint32_t type, const char *task)
+{
+  __disable_irq();
+  g_fault.type = type;
+  if (task != NULL)
+  {
+    for (uint32_t i = 0U; i < sizeof(g_fault.task) - 1U && task[i] != '\0'; i++)
+    {
+      g_fault.task[i] = task[i];
+    }
+  }
+  /* Kesmeler kapalı: zamanlama için DWT döngü sayacı */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->LAR = 0xC5ACCE55U;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  for (;;)
+  {
+    MCU_LED_1_GPIO_Port->BSRR = MCU_LED_1_Pin;
+    Fault_DelayMs(1500U);
+    for (uint32_t i = 0U; i < type; i++)
+    {
+      MCU_LED_1_GPIO_Port->BSRR = (uint32_t)MCU_LED_1_Pin << 16;
+      Fault_DelayMs(200U);
+      MCU_LED_1_GPIO_Port->BSRR = MCU_LED_1_Pin;
+      Fault_DelayMs(200U);
+    }
+  }
+}
+
 /* sp: kesme anında yığına atılan çerçeve (r0-r3, r12, lr, pc, xpsr) */
 void Fault_Report(uint32_t *sp, uint32_t exc_lr) __attribute__((used));
 void Fault_Report(uint32_t *sp, uint32_t exc_lr)
 {
-  MCU_LED_1_GPIO_Port->BSRR = MCU_LED_1_Pin;   /* LED sürekli yanık = fault */
+  const char *tname = "(kesme)";
+  g_fault.pc = sp[6];
+  g_fault.lr = sp[5];
+  g_fault.sp = (uint32_t)sp;
+  g_fault.exc_return = exc_lr;
+  g_fault.cfsr = SCB->CFSR;
+  g_fault.hfsr = SCB->HFSR;
+  g_fault.mmfar = SCB->MMFAR;
+  g_fault.bfar = SCB->BFAR;
   Fault_Puts("\r\n[FAULT] HardFault  ");
   Fault_PutHex("PC", sp[6]);
   Fault_PutHex("LR", sp[5]);
@@ -80,16 +128,15 @@ void Fault_Report(uint32_t *sp, uint32_t exc_lr)
   Fault_Puts("\r\n[FAULT] Task: ");
   if ((exc_lr & 0x4U) != 0U && xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
   {
-    Fault_Puts(pcTaskGetName(NULL));
+    tname = pcTaskGetName(NULL);
+    Fault_Puts(tname);
   }
   else
   {
     Fault_Puts("(kesme / scheduler oncesi)");
   }
   Fault_Puts("\r\nPC adresini CubeIDE'de .map/.list dosyasinda arayin.\r\n");
-  for (;;)
-  {
-  }
+  Fault_Halt(1U, tname);
 }
 
 /* USER CODE END EV */

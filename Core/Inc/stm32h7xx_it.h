@@ -42,6 +42,25 @@ void ETH_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 /** Fault/stack taşması durumunda UART4'e (USB-UART) polling ile metin yazar. */
 void Fault_Puts(const char *s);
+
+/* Debugger'dan (Live Expressions / Expressions) okunabilen hata kaydı */
+typedef struct
+{
+  uint32_t type;      /* 0 yok, 1 HardFault, 2 stack taşması, 3 assert/Error_Handler */
+  uint32_t pc, lr, sp, exc_return;
+  uint32_t cfsr, hfsr, mmfar, bfar;
+  uint32_t line;      /* assert/Error_Handler satırı */
+  char     task[16];  /* hatanın olduğu task */
+} fault_info_t;
+extern volatile fault_info_t g_fault;
+
+/* Açılış aşaması: LED sürekli yanıksa ve g_fault.type==0 ise sistem nerede takıldı */
+extern volatile uint32_t g_boot_stage;
+extern volatile uint32_t g_heartbeat_cnt;
+
+/* Hata kaydeder, LED'i hata desenine sokar, asla dönmez.
+ * Desen (1.5 sn yanık + N kısa sönme): N=1 HardFault, 2 stack taşması, 3 assert/Error_Handler */
+void Fault_Halt(uint32_t type, const char *task) __attribute__((noreturn));
 /* USER CODE END EFP */
 
 #ifdef __cplusplus
